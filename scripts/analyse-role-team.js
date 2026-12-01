@@ -96,6 +96,61 @@ async function readResponses() {
   return people;
 }
 
+// ---------- 2b. Response tracker format (AI_Adoption_Response_Tracker*.xlsx) ----------
+// "Response Tracker" tab: everyone invited, with role group (headers on row 4).
+// One tab per form ("Dev form", "TL form", ...): the responses kept after removing
+// duplicates (headers on row 4; 2 Employee ID, 3 Name, 4 Email, 5 Role in list,
+// 6 Cross-role, 7 Response ID, 8 Submitted on, then the 30 questions and GQ-C11).
+const TRACKER_TAB_QSET = { "dev form": "DEV", "tl form": "TL", "qa-sdet form": "QA", "dm-pm form": "PM", "architect form": "ARC", "de form": "DE" };
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const trackerDate = s => { const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})\s+(\d{1,2}):(\d{2})/.exec(s || ""); return m ? `${m[3]}-${String(MONTHS[m[2].toLowerCase()]).padStart(2, "0")}-${m[1].padStart(2, "0")} ${m[4].padStart(2, "0")}:${m[5]}` : s; };
+const isTracker = wb => !!wb.getWorksheet("Response Tracker");
+function headerRow(ws, first) { let n = 0; ws.eachRow((r, i) => { if (!n && tidy(ct(r.getCell(1).value)) === first) n = i; }); return n; }
+
+function readTracker(wb) {
+  const rt = wb.getWorksheet("Response Tracker");
+  const h0 = headerRow(rt, "Sr. No");
+  const H = rowVals(rt.getRow(h0)).map(tidy), c = n => H.indexOf(n);
+  const invited = [];
+  rt.eachRow((r, i) => {
+    if (i <= h0) return; const v = rowVals(r);
+    const id = tidy(v[c("Employee ID")]).toUpperCase(); if (!id) return;
+    invited.push({ empId: id, name: tidy(v[c("Employee Name")]), email: tidy(v[c("Employee Email ID")]).toLowerCase(), roleGroup: tidy(v[c("Role")]), response: tidy(v[c("Response")]), formUsed: tidy(v[c("Form used")]) });
+  });
+  const people = [];
+  for (const ws of wb.worksheets) {
+    const qset = TRACKER_TAB_QSET[ws.name.trim().toLowerCase()]; if (!qset) continue;
+    const hr = headerRow(ws, "Sr. No"); if (!hr) { issue("Responses", `${ws.name} tab`, "No header row (Sr. No)", "Tab left out"); continue; }
+    const head = rowVals(ws.getRow(hr)), hc = n => head.findIndex(x => tidy(x) === n);
+    const cols = head.map((h, j) => ({ h, j })).filter(x => x.j > 8 && /^(?!points|feedback|GQ)[A-Z]{2,3}\s*-\s*[RC]\s*\d/i.test(x.h));
+    const gq = head.findIndex((h, j) => j > 8 && /^GQ-/i.test(h));
+    const qs = bank.questionnaires[qset].questions.concat(bank.cross);
+    const blk = blockCheck(ws.name, head, cols, qset, qs);
+    ws.eachRow((r, i) => {
+      if (i <= hr) return; const v = rowVals(r);
+      const id = tidy(v[hc("Employee ID")]).toUpperCase(); if (!/^[A-Z]{4,5}-\d+$/.test(id)) return;
+      const answers = {}, unmatched = [];
+      qs.forEach((q, k) => {
+        const col = cols[k]; if (!col || q.level > CONFIRM_MAX || blk.dropped.has(q.id)) return;
+        const raw = tidy(v[col.j]); if (!raw) return;
+        const opts = bank.scales[String(q.level)];
+        const hit = forms.bestMatch(raw, opts, x => x, 0.75);
+        if (hit) answers[q.id] = LETTERS[opts.indexOf(hit)]; else unmatched.push(`${q.id} "${raw}"`);
+      });
+      people.push({ empId: id, name: tidy(v[hc("Employee Name")]), email: tidy(v[hc("Email")]).toLowerCase(), roleGroupTab: tidy(v[hc("Role in list")]), formUsed: ws.name, qset,
+        completed: trackerDate(tidy(v[hc("Submitted on")])), answers, unmatched, tab: ws.name, dropped: blk.dropped, relabel: blk.relabel, managerConnect: gq > 0 ? tidy(v[gq]) : "" });
+    });
+  }
+  // Record what the tracker already cleaned up.
+  const dup = wb.getWorksheet("Duplicates removed");
+  if (dup) {
+    const dh = headerRow(dup, "Sr. No"); let n = 0;
+    dup.eachRow((r, i) => { if (i > dh && tidy(ct(r.getCell(2).value))) n++; });
+    if (n) issue("Responses", `${n} duplicate responses`, `Removed in the source file (${tidy(ct(dup.getRow(2).getCell(1).value))})`, "Not read: only the kept responses are assessed");
+  }
+  return { invited, people };
+}
+
 // Question wording check, once per block of the responses file: each Level 1-4 column's
 // question text against the questionnaire at that position.
 //  - the text is another question of the form (a repeat): dropped, not scored;
@@ -172,8 +227,9 @@ function groupStats(members, respondedIds, byId) {
 }
 
 (async () => {
-  const invited = await readRoleList();
-  const responses = await readResponses();
+  const respWb = new ExcelJS.Workbook(); await respWb.xlsx.readFile(RESP);
+  const TRACKER = isTracker(respWb);
+  const { invited, people: responses } = TRACKER ? readTracker(respWb) : { invited: await readRoleList(), people: await readResponses() };
   const pmo = await readPmo();
   const invitedById = new Map(invited.map(p => [p.empId, p]));
 
@@ -246,7 +302,7 @@ function groupStats(members, respondedIds, byId) {
   line("Scope", "Levels 1 to 4 (Aware to Proficient). Levels 5 to 7 are a later phase: their questions were asked, but their answers are not used here.");
   line("Role assessment across", `${counts}: ${byId.size} people in all.`);
   line("Responses", `${byId.size} people of ${invited.length} invited (${Math.round(byId.size / invited.length * 100)}%). Microsoft Forms, one form per role group. Assessed: the 17 Level 1-4 questions of each form, 11 for the role and 6 shared by everyone.`);
-  line("Sources", `${path.basename(RESP)} (answers), ${path.basename(ROLES)} (who was invited, role groups), ${path.basename(PMO)} ACSII tab (projects, allocation, tech lead, BU, manager).`);
+  line("Sources", `${TRACKER ? `${path.basename(RESP)} (answers, kept after removing duplicates; who was invited and role groups from its Response Tracker tab)` : `${path.basename(RESP)} (answers), ${path.basename(ROLES)} (who was invited, role groups)`}, ${path.basename(PMO)} ACSII tab (projects, allocation, tech lead, BU, manager).`);
   line("");
   line("How a person's level is set", "", 1);
   line("Practice", "Each question is one practice at one level. It counts as in place when the answer is at or above the bar for its level (below).");
