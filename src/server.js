@@ -267,6 +267,7 @@ app.post("/api/submit", limiter(60, 10), async (req, res) => {
     if (ar.practices.some(p => p.needsProof && p.claimed)) results.setPending(submissionId);
     else { report = { pending: false, html: renderIndividual(person, ar, { cycle: config.cycleName, contact: false }) }; results.setReady(submissionId, report.html, "survey"); }
   } catch (e) { console.error("report failed:", e.message); results.setPending(submissionId); }
+  if (!config.showResults) return res.json({ submissionId, receipt: hmac(`receipt|${submissionId}`), reportWithheld: true, questionnaire: bank.questionnaires[qset].name });
   res.json({ submissionId, receipt: hmac(`receipt|${submissionId}`), report, result: s, questionnaire: bank.questionnaires[qset].name, examples: evidenceRows.map(e => ({ questionId: e["Question ID"], useCase: e["Use case"], rating: e["AI rating"], summary: e["AI summary"] })) });
 });
 
@@ -285,6 +286,13 @@ ${Number(r["Current level"]) >= 5 ? "<p>Level 5 and above stays provisional unti
 }
 
 // Participant: is my report ready? (receipt from the submit response or the personal link)
+// TEMPORARY (docs/TEMPORARY_ROUND_SETTINGS.md): with config.showResults off,
+// a finished report is never handed to the respondent. It is still built,
+// still stored by results.setReady(), and still written to the results
+// workbook by the assessment job, so nothing is lost and the reports can be
+// released later by flipping the setting.
+const forRespondent = p => (!config.showResults && p && p.status === "ready") ? { status: "withheld" } : p;
+
 app.get("/api/result", limiter(10, 120), async (req, res) => {
   const id = str(req.query.id, 20), r = str(req.query.r, 100);
   if (!id || !safeEq(r, hmac(`receipt|${id}`))) return fail(res, 403, "bad_receipt", "This results link is not valid.");
@@ -293,13 +301,13 @@ app.get("/api/result", limiter(10, 120), async (req, res) => {
   try {
     const b = await reportFromWorkbook(id);
     if (b && b.status === "withdrawn") return res.json(b);
-    if (b && b.status === "ready") { results.setReady(id, b.html, "workbook"); return res.json(b); }
-    if (b && b.status === "pending") { const e = results.get(id); return res.json(e && e.status === "ready" && e.source === "assessment" ? { status: "ready", html: e.html } : { status: "pending" }); }
+    if (b && b.status === "ready") { results.setReady(id, b.html, "workbook"); return res.json(forRespondent(b)); }
+    if (b && b.status === "pending") { const e = results.get(id); return res.json(forRespondent(e && e.status === "ready" && e.source === "assessment" ? { status: "ready", html: e.html } : { status: "pending" })); }
   } catch (err) { console.error("report from workbook failed:", err.message); }
   // Deleted for good by the surveyor: same page as a withdrawn check-in (offers a fresh start).
   if (people.isDeleted(id)) return res.json({ status: "withdrawn" });
   const e = results.get(id);
-  res.json(e && e.status === "ready" ? { status: "ready", html: e.html } : { status: "pending" });
+  res.json(forRespondent(e && e.status === "ready" ? { status: "ready", html: e.html } : { status: "pending" }));
 });
 
 // One person's report, rebuilt from the workbook with the assessment rules.
@@ -529,10 +537,11 @@ app.use((err, req, res, next) => {
 
 app.listen(config.port, () => {
   console.log(`AI adoption survey listening on ${config.baseUrl} (port ${config.port})${config.mock ? " in DEV_MOCK mode" : ""}`);
-  if (!config.checkinCodes || !config.crossQuestions) {
+  if (!config.checkinCodes || !config.crossQuestions || !config.showResults) {
     console.log("TEMPORARY SETTINGS ACTIVE (docs/TEMPORARY_ROUND_SETTINGS.md):");
     if (!config.checkinCodes) console.log("  - check-in codes are OFF: anyone who knows an Employee ID can start. Restore with CHECKIN_CODES=on");
     if (!config.crossQuestions) console.log("  - the 10 shared cross-role questions are OFF: role questions only. Restore with CROSS_QUESTIONS=on");
+    if (!config.showResults) console.log("  - reports are WITHHELD from respondents: still computed and stored, just not shown. Restore with SHOW_RESULTS=on");
   }
   const lanIps = Object.values(require("os").networkInterfaces()).flat()
     .filter(n => n && n.family === "IPv4" && !n.internal).map(n => n.address);

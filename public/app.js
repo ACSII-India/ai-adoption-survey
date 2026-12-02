@@ -325,6 +325,18 @@
     pollTimer = setInterval(() => checkResult(el, id, r, false), 120000);
   }
 
+  // TEMPORARY (docs/TEMPORARY_ROUND_SETTINGS.md): while reports are withheld,
+  // the respondent sees only an acknowledgement. The report is still produced
+  // and stored; it is simply not shown here, and will be shared separately.
+  function showWithheld(el) {
+    clearInterval(pollTimer);
+    const name = firstName((st.profile || {}).name);
+    el.innerHTML = `<div class="panel"><h2>Thank you${name ? ", " + esc(name) : ""}</h2>
+      <p style="margin:0 0 10px">Thanks for submitting your responses. Your assessment report will be shared with you soon.</p>
+      <p style="margin:0">You can close this page.</p></div>`;
+    window.scrollTo(0, 0);
+  }
+
   function showWithdrawn(el) {
     clearInterval(pollTimer);
     el.innerHTML = `<div class="panel"><h2>This check-in was withdrawn</h2>
@@ -343,6 +355,7 @@
     try {
       const j = await fetchResult(id, r);
       if (j.status === "ready" && j.html) showReport(el, j.html, { ready: true, id, r, summary: j.summary });
+      else if (j.status === "withheld") showWithheld(el);
       else if (j.status === "withdrawn") showWithdrawn(el);
       else if (manual && $("pmsg")) $("pmsg").textContent = "Not ready yet. Please check again later.";
     } catch (e) { if (manual && $("pmsg")) $("pmsg").textContent = e.message; }
@@ -350,6 +363,7 @@
 
   function renderDone(el) {
     const sub = st.submitted, id = sub.submissionId, r = sub.receipt;
+    if (sub.reportWithheld) return showWithheld(el);
     if (sub.report && !sub.report.pending && sub.report.html) return showReport(el, sub.report.html, { ready: false, id, r });
     showPending(el, { id, r });
     checkResult(el, id, r, false);
@@ -393,6 +407,7 @@
       try {
         const j = await fetchResult(id, r);
         if (j.status === "ready" && j.html) showReport(el, j.html, { ready: true, id, r, summary: j.summary });
+        else if (j.status === "withheld") showWithheld(el);
         else if (j.status === "withdrawn") showWithdrawn(el);
         else showPending(el, { id, r });
       } catch (e) { el.innerHTML = `<div class="panel"><p class="err" style="margin:0">${esc(e.message)}</p></div>`; }

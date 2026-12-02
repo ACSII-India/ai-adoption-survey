@@ -80,6 +80,11 @@ module.exports = {
   // Both default to OFF for this round. Set the variable to "on" to restore.
   checkinCodes: (env.CHECKIN_CODES || "off").trim().toLowerCase() === "on",
   crossQuestions: (env.CROSS_QUESTIONS || "off").trim().toLowerCase() === "on",
+  //   showResults   false -> the respondent never sees their report. It is still
+  //                          computed, still stored, and still written to the
+  //                          results workbook by the assessment job; the page
+  //                          just says it will be shared later.
+  showResults: (env.SHOW_RESULTS || "off").trim().toLowerCase() === "on",
   levelThreshold: Number(env.LEVEL_THRESHOLD || 0.6),
   metScore: Number(env.MET_SCORE || 3)
 };
