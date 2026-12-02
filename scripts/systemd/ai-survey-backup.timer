@@ -1,9 +1,9 @@
 [Unit]
-Description=Back up AI adoption survey results from Render every 10 minutes
+Description=Back up AI adoption survey results from Render every 3 minutes
 
 [Timer]
 OnBootSec=2min
-OnUnitActiveSec=10min
+OnUnitActiveSec=3min
 Persistent=true
 
 [Install]
