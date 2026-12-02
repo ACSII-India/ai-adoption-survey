@@ -48,7 +48,7 @@
 
   function render() {
     const p = st.profile, parts = [];
-    parts.push(bubble("bot", `Hi! This check-in places you on the 7-level AI adoption scale for your role (${esc(cfg.cycle)}). It takes about 10 minutes: a short set of multiple-choice questions, plus a short example whenever you claim advanced use (Level 5 and above).\n\nAnswer for what you do today, not what you plan to do. Do not paste customer data, credentials, or confidential content; describe it and add a link instead.`));
+    parts.push(bubble("bot", `Hi! This check-in places you on the 7-level AI adoption scale for your role (${esc(cfg.cycle)}). It takes about 30 to 35 minutes: a short set of multiple-choice questions, plus a short example whenever you claim advanced use (Level 5 and above).\n\nAnswer for what you do today, not what you plan to do. Do not paste customer data, credentials, or confidential content; describe it and add a link instead.`));
     if (p.found && st.qset) {
       parts.push(bubble("bot", "First, your details."));
       parts.push(bubble("me", `${esc(p.name)}\n${p.probation ? "Employee ID: not assigned yet (on probation)" : "Employee ID: " + esc(p.empId)}\n${esc(p.email)}\nRole: ${esc(p.teamRole)}`));
