@@ -1,9 +1,9 @@
 [Unit]
-Description=AI adoption survey: automatic assessment every 10 minutes
+Description=AI adoption survey: automatic assessment every 5 minutes
 
 [Timer]
 OnBootSec=5min
-OnUnitActiveSec=10min
+OnUnitActiveSec=5min
 Persistent=true
 
 [Install]

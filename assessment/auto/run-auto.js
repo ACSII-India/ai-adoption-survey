@@ -92,14 +92,33 @@ async function main() {
   const people = allow.length ? loaded.people.filter(p => allow.includes(p.email.toLowerCase())) : loaded.people;
   const { cycle } = loaded;
   const seen = (state[cycle] = state[cycle] || {});
+
+  // A run that throws never reaches the state write below, so the same people
+  // are picked again next time. Without this, one submission the engine cannot
+  // get through would be retried for ever and nobody behind it would ever be
+  // assessed - total head-of-line blocking, worst of all at one person per run.
+  // After MAX_TRIES failed attempts a submission is set aside and named in the
+  // log, so the queue keeps moving and a human can look at that one.
+  const MAX_TRIES = 3;
+  const fails = (state._failures = state._failures || {});
+  const tries = p => (fails[p.submissionId] || {}).tries || 0;
+
   // New = not handled in this cycle yet, or resubmitted (new submission ID).
-  const fresh = people.filter(p => !seen[p.empId] || seen[p.empId].submissionId !== p.submissionId).slice(0, cfg.maxPeoplePerRun);
+  const unhandled = people.filter(p => !seen[p.empId] || seen[p.empId].submissionId !== p.submissionId);
+  const parked = unhandled.filter(p => tries(p) >= MAX_TRIES);
+  if (parked.length) log(`SET ASIDE after ${MAX_TRIES} failed attempts, assess by hand: ${parked.map(p => `${p.empId} (${p.submissionId})`).join(", ")}`);
+  const fresh = unhandled.filter(p => tries(p) < MAX_TRIES).slice(0, cfg.maxPeoplePerRun);
   if (!fresh.length) { log(`OK no new submissions (${people.length} in ${cycle || "no cycle yet"})`); fs.writeFileSync(STATE, JSON.stringify(state, null, 2)); await syncReports(); return; }
   const ids = fresh.map(p => p.empId);
   log(`NEW ${fresh.length}: ${ids.join(", ")}${dryRun ? " (dry run)" : ""}`);
   if (dryRun) return;
 
   const out = path.join(ROOT, "assessment", "out-auto", new Date().toISOString().replace(/[:.]/g, "-"));
+  // Count this attempt before doing the work: if the run dies (a timeout kills
+  // the process outright), the attempt is still on record.
+  for (const p of fresh) fails[p.submissionId] = { submissionId: p.submissionId, empId: p.empId, tries: tries(p) + 1, lastAt: new Date().toISOString() };
+  fs.writeFileSync(STATE, JSON.stringify(state, null, 2));
+
   run(node, ["assessment/prepare.js", "--in", results, "--out", out, "--only", ids.join(",")]);
   const batches = fs.readdirSync(path.join(out, "batches")).filter(f => f.endsWith(".json"));
 
@@ -165,6 +184,8 @@ async function main() {
     }
     seen[p.empId] = { submissionId: p.submissionId, level: row["Confirmed level"], reportAt: new Date().toISOString(), run: path.relative(ROOT, out) };
   }
+  // Got through: clear the attempt counters for these people.
+  for (const p of fresh) delete fails[p.submissionId];
   fs.writeFileSync(STATE, JSON.stringify(state, null, 2));
   await syncReports();
 }

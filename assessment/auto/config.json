@@ -3,9 +3,9 @@
   "onlyEmails": [],
   "resultsFile": "backup/render-results-latest.xlsx",
   "orgFile": "",
-  "maxPeoplePerRun": 15,
+  "maxPeoplePerRun": 1,
   "claudePath": "",
-  "claudeTimeoutMinutes": 20,
+  "claudeTimeoutMinutes": 30,
   "uploadReports": true,
   "surveyUrl": "https://tech-adoption.onrender.com"
 }
