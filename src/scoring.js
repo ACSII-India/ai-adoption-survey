@@ -22,6 +22,22 @@
     return q.questions.concat(bank.cross);
   }
 
+  // The questions a submitted response row was actually asked. A check-in taken
+  // while the shared questions were switched off (CROSS_QUESTIONS off) has every
+  // C01-C10 cell empty and "Answered" equal to the role question count; anything
+  // that rebuilds or assesses it must score it over those role questions alone,
+  // or the unasked shared questions count as "not in place" and every level's
+  // denominator is wrong. Earlier check-ins required all 30 answers, so they can
+  // never match and keep being scored over 30.
+  function questionsForRow(bank, qset, row) {
+    const q = bank.questionnaires[qset];
+    if (!q) return [];
+    const cell = k => String((row && row[k]) ?? "").replace(/^'/, "").trim();
+    const noShared = Array.from({ length: (bank.cross || []).length || 10 }, (_, i) => "C" + String(i + 1).padStart(2, "0")).every(k => !cell(k));
+    const roleOnly = noShared && Number(cell("Answered")) === q.questions.length;
+    return roleOnly ? q.questions.slice() : questionsFor(bank, qset);
+  }
+
   function scaleFor(bank, level) {
     return bank.scales[String(level)];
   }
@@ -57,5 +73,5 @@
     };
   }
 
-  return { LETTERS, questionsFor, scaleFor, needsEvidence, score };
+  return { LETTERS, questionsFor, questionsForRow, scaleFor, needsEvidence, score };
 });

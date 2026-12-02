@@ -71,7 +71,8 @@ async function loadResults(file) {
     if (rules.excludeNamePrefixes.some(p => name.startsWith(p))) { skipped.push({ name, reason: "Test entry" }); continue; }
     const qset = qsetByName[r.Role] || (bank.roleMap.find(m => m.teamRole === r["Team role"]) || {}).questionnaire;
     if (!qset) { skipped.push({ name, reason: `Unknown role "${r.Role}"` }); continue; }
-    const qs = Scoring.questionsFor(bank, qset);
+    // Only the questions this check-in was asked (20 when the shared questions were off).
+    const qs = Scoring.questionsForRow(bank, qset, r);
     const answers = {};
     qs.forEach((q, i) => {
       const col = i < 20 ? "R" + String(i + 1).padStart(2, "0") : "C" + String(i - 19).padStart(2, "0");

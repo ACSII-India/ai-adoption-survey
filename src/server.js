@@ -322,7 +322,8 @@ async function reportFromWorkbook(id) {
   const qset = Object.keys(bank.questionnaires).find(k => bank.questionnaires[k].name === t(row.Role))
     || (bank.roleMap.find(m => m.teamRole === t(row["Team role"])) || {}).questionnaire;
   if (!qset) return null;
-  const qs = Scoring.questionsFor(bank, qset);
+  // Only the questions this check-in was asked (20 when the shared questions were off).
+  const qs = Scoring.questionsForRow(bank, qset, row);
   const answers = {};
   qs.forEach((q, i) => { answers[q.id] = t(row[i < 20 ? "R" + String(i + 1).padStart(2, "0") : "C" + String(i - 19).padStart(2, "0")]).toUpperCase(); });
   const empId = t(row["Respondent ID (Employee ID)"]);
