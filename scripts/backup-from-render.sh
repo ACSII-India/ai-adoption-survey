@@ -94,6 +94,18 @@ if command -v node >/dev/null && [ -d "$PROJECT_DIR/node_modules/exceljs" ] && [
   if [ $rc -ne 0 ]; then log "${msg:-RESTORE check failed}; keeping the previous copy, will retry"; exit 0; fi
 fi
 
+# Every check-in the assessment job has finished must have its rows in the
+# Assessment tabs. The job marks a person done even if that save failed, and
+# nothing else retries it, so check the download each time and put back any
+# rows that are missing. Never let this stop the backup.
+if command -v node >/dev/null && [ -d "$PROJECT_DIR/node_modules/exceljs" ]; then
+  vmsg="$(node "$PROJECT_DIR/scripts/verify-assessment-rows.js" --in "$file" --repair 2>&1 || true)"
+  case "$vmsg" in
+    *"missing rows"*|*"repair failed"*|*"cannot repair"*|*"error:"*)
+      log "ASSESSMENT $(printf '%s' "$vmsg" | tr '\n' ' ' | tail -c 300)" ;;
+  esac
+fi
+
 if [ -f "$LATEST" ] && cmp -s "$file" "$LATEST"; then
   log "OK unchanged"
   exit 0
