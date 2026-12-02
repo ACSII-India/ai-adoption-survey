@@ -8,6 +8,9 @@ Description=Back up AI adoption survey results from Render every minute
 [Timer]
 OnBootSec=2min
 OnUnitActiveSec=1min
+# systemd batches timer wakeups to AccuracySec, which defaults to 1min: without
+# this the interval drifts to nearly 2 minutes and the loss window doubles.
+AccuracySec=5s
 Persistent=true
 
 [Install]
