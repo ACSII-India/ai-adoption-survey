@@ -1,9 +1,13 @@
 [Unit]
-Description=Back up AI adoption survey results from Render every 3 minutes
+Description=Back up AI adoption survey results from Render every minute
 
+# 1min is TEMPORARY for the December 2026 round: Render keeps the trial
+# workbook in memory, so this is the worst-case loss window if it restarts.
+# Put it back to 3min when the round closes (disk cost at 1min is roughly
+# 600MB a day while people are submitting).
 [Timer]
 OnBootSec=2min
-OnUnitActiveSec=3min
+OnUnitActiveSec=1min
 Persistent=true
 
 [Install]
