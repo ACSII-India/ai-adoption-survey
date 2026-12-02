@@ -88,7 +88,15 @@ const normCode = c => String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 const codeFingerprint = (salt, code) => crypto.createHash("sha256").update(`${salt}:${normCode(code)}`).digest("hex");
 // "off": nobody has a code; "some": only people with a code need it (a test, or a
 // gradual start); "all": everyone needs one.
-const codeMode = () => { const n = list.filter(p => p.codeHash).length; return !n ? "off" : n === list.length ? "all" : "some"; };
+// TEMPORARY: with config.checkinCodes off, codes are not asked for at all,
+// although the stored hashes are kept so the setting can simply be put back.
+const codeMode = () => {
+  if (!config.checkinCodes) return "off";
+  const n = list.filter(p => p.codeHash).length;
+  return !n ? "off" : n === list.length ? "all" : "some";
+};
+// Whether this particular person must present a code (and therefore a token).
+const requiresCodeFor = p => config.checkinCodes && !!(p && p.codeHash);
 const requiresCode = () => codeMode() !== "off";
 function codeOk(p, code) {
   if (!p.codeHash) return false;
@@ -99,4 +107,4 @@ function codeOk(p, code) {
 // What the server records for this person (never what the browser sent).
 const profileOf = p => ({ name: p.name, empId: p.empId || probationId(p.email), email: p.email, teamRole: p.teamRole, qset: p.qset, probation: !p.empId });
 
-module.exports = { load: save, loaded: () => list.length > 0, status: () => ({ count: list.length, hash, withCode: list.filter(p => p.codeHash).length, deleted: deleted.size }), isDeleted: id => deleted.has(id), setDeleted, addDeleted, findById, findProbation, hasId, profileOf, mask, requiresCode, codeMode, codeOk, codeFingerprint, normCode };
+module.exports = { load: save, loaded: () => list.length > 0, status: () => ({ count: list.length, hash, withCode: list.filter(p => p.codeHash).length, deleted: deleted.size }), isDeleted: id => deleted.has(id), setDeleted, addDeleted, findById, findProbation, hasId, profileOf, mask, requiresCode, codeMode, requiresCodeFor, codeOk, codeFingerprint, normCode };

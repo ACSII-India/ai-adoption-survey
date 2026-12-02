@@ -72,6 +72,14 @@ module.exports = {
   allowResubmit: bool("ALLOW_RESUBMIT", false),
   allowedEmailDomains: (env.ALLOWED_EMAIL_DOMAINS || "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean),
   requireEmailCode: bool("REQUIRE_EMAIL_CODE", false),
+  // TEMPORARY for the round opened in December 2026.
+  // See docs/TEMPORARY_ROUND_SETTINGS.md for why, and how to put them back.
+  //   checkinCodes  false -> nobody is asked for a per-person check-in code.
+  //   crossQuestions false -> the 10 shared cross-role questions are not asked
+  //                           or scored, so only the role questions count.
+  // Both default to OFF for this round. Set the variable to "on" to restore.
+  checkinCodes: (env.CHECKIN_CODES || "off").trim().toLowerCase() === "on",
+  crossQuestions: (env.CROSS_QUESTIONS || "off").trim().toLowerCase() === "on",
   levelThreshold: Number(env.LEVEL_THRESHOLD || 0.6),
   metScore: Number(env.MET_SCORE || 3)
 };

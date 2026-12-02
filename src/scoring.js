@@ -14,6 +14,11 @@
   function questionsFor(bank, qset) {
     const q = bank.questionnaires[qset];
     if (!q) return [];
+    // bank.crossOff is set by the server on the bank it hands to the live
+    // check-in when the 10 shared cross-role questions are withheld. The
+    // historical re-report path passes the untouched bank, so results that
+    // were scored over 30 questions keep regenerating over 30.
+    if (bank.crossOff) return q.questions.slice();
     return q.questions.concat(bank.cross);
   }
 

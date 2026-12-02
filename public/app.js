@@ -39,17 +39,21 @@
 
   const bubble = (cls, html) => `<div class="msg ${cls}">${html}</div>`;
   const evAsk = q => `That is Level ${q.level} use. Tell me about one real example from the last three months: what you did, which AI tool you used, how you checked the output, and what it saved or improved.`;
+  // How many of the questions on offer belong to the role itself. The rest,
+  // when there are any, are the shared cross-role set.
+  const roleCount = () => (st.qset && bank.questionnaires[st.qset] ? bank.questionnaires[st.qset].questions.length : 0);
   function qBubble(q, i, n) {
-    return bubble("bot", `<span class="meta">Question ${i + 1} of ${n}, Level ${q.level} (${bank.levels[q.level - 1].name}), ${i < 20 ? "role-specific" : "cross-role"}</span><span class="qtext">${esc(q.text)}</span>`);
+    return bubble("bot", `<span class="meta">Question ${i + 1} of ${n}, Level ${q.level} (${bank.levels[q.level - 1].name}), ${i < roleCount() ? "role-specific" : "cross-role"}</span><span class="qtext">${esc(q.text)}</span>`);
   }
 
   function render() {
     const p = st.profile, parts = [];
-    parts.push(bubble("bot", `Hi! This check-in places you on the 7-level AI adoption scale for your role (${esc(cfg.cycle)}). It takes about 12 minutes: 30 multiple-choice questions, plus a short example whenever you claim advanced use (Level 5 and above).\n\nAnswer for what you do today, not what you plan to do. Do not paste customer data, credentials, or confidential content; describe it and add a link instead.`));
+    parts.push(bubble("bot", `Hi! This check-in places you on the 7-level AI adoption scale for your role (${esc(cfg.cycle)}). It takes about 10 minutes: a short set of multiple-choice questions, plus a short example whenever you claim advanced use (Level 5 and above).\n\nAnswer for what you do today, not what you plan to do. Do not paste customer data, credentials, or confidential content; describe it and add a link instead.`));
     if (p.found && st.qset) {
       parts.push(bubble("bot", "First, your details."));
       parts.push(bubble("me", `${esc(p.name)}\n${p.probation ? "Employee ID: not assigned yet (on probation)" : "Employee ID: " + esc(p.empId)}\n${esc(p.email)}\nRole: ${esc(p.teamRole)}`));
-      parts.push(bubble("bot", `Thanks. You will answer the ${esc(bank.questionnaires[st.qset].name)} questions: 20 for the role and 10 shared across all roles.`));
+      const nRole = roleCount(), nCross = (bank.cross || []).length;
+      parts.push(bubble("bot", `Thanks. You will answer the ${esc(bank.questionnaires[st.qset].name)} questions: ${nRole} for the role${nCross ? ` and ${nCross} shared across all roles` : ""}.`));
       const list = qs();
       list.forEach((q, i) => {
         const a = st.answers[q.id]; if (!a) return;

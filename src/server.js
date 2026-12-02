@@ -9,6 +9,11 @@ const { rateLimit } = require("express-rate-limit");
 
 const config = require("./config");
 const bank = require("../data/questions.json");
+// TEMPORARY (docs/TEMPORARY_ROUND_SETTINGS.md): for this round the live
+// check-in withholds the 10 shared cross-role questions, so only the role
+// questions are asked and scored. Everything that regenerates an already
+// submitted result keeps using `bank` itself, so those results do not move.
+const liveBank = config.crossQuestions ? bank : Object.assign({}, bank, { crossOff: true, cross: [] });
 const Scoring = require("./scoring");
 const { createStore } = require("./store");
 const { reviewEvidence } = require("./claude");
@@ -67,7 +72,7 @@ app.get("/healthz", (req, res) => res.json({ ok: true }));
 /* ---------- participant API (no sign-in) ---------- */
 app.get("/api/config", (req, res) => {
   res.json({
-    bank, cycle: config.cycleName, requireEmailCode: config.requireEmailCode,
+    bank: liveBank, cycle: config.cycleName, requireEmailCode: config.requireEmailCode,
     allowedEmailDomains: config.allowedEmailDomains, resultsEmailEnabled: config.resultsEmailEnabled,
     allowResubmit: config.allowResubmit, requireCode: people.codeMode() === "all", codeBox: people.codeMode() !== "off", surveyOwner: config.surveyOwner, surveyOwnerContact: config.surveyOwnerContact, threshold: config.levelThreshold, metScore: config.metScore
   });
@@ -101,7 +106,7 @@ app.post("/api/people/lookup", limiter(10, 30), (req, res) => {
   }
   // A code is needed for anyone who has one; with codes on for everyone, an unknown ID also
   // gets the "do not match" answer, so guessing does not reveal who exists.
-  const needCode = p ? !!p.codeHash : mode === "all";
+  const needCode = p ? people.requiresCodeFor(p) : mode === "all";
   if (!needCode) {
     if (!p) return fail(res, 404, "not_listed", notListed());
   } else {
@@ -129,7 +134,7 @@ const personFrom = p => {
   if (!p) return null;
   const known = p.probation ? people.findProbation(str(p.lookupEmail, 200)) : people.findById(str(p.empId, 40));
   if (!known) return null;
-  if (known.codeHash && !personTokenOk(keyOf(known), p.token)) return null;
+  if (people.requiresCodeFor(known) && !personTokenOk(keyOf(known), p.token)) return null;
   return known;
 };
 
@@ -194,7 +199,7 @@ app.post("/api/submit", limiter(60, 10), async (req, res) => {
   const profile = { name: pr.name, empId: pr.empId, email: pr.email, dept: "", teamRole: pr.teamRole };
   if (config.requireEmailCode && !verifyTokenOk(profile.email, req.body.verifyToken)) return fail(res, 401, "verify_required", "Confirm your email with the code we sent you.");
   const role = bank.roleMap.find(r => r.teamRole === profile.teamRole);
-  const qset = role.questionnaire, qs = Scoring.questionsFor(bank, qset);
+  const qset = role.questionnaire, qs = Scoring.questionsFor(liveBank, qset);
 
   const answers = {};
   for (const q of qs) {
@@ -224,7 +229,7 @@ app.post("/api/submit", limiter(60, 10), async (req, res) => {
     });
   }
 
-  const s = Scoring.score(bank, qset, answers, scoreOpts);
+  const s = Scoring.score(liveBank, qset, answers, scoreOpts);
   const row = {
     "Respondent ID (Employee ID)": profile.empId, Name: profile.name, Department: profile.dept, Role: bank.questionnaires[qset].name, Date: now.slice(0, 10),
     Email: profile.email, "Team role": profile.teamRole, Status: "Submitted", Answered: s.answered, "Total score": s.total,
@@ -524,6 +529,11 @@ app.use((err, req, res, next) => {
 
 app.listen(config.port, () => {
   console.log(`AI adoption survey listening on ${config.baseUrl} (port ${config.port})${config.mock ? " in DEV_MOCK mode" : ""}`);
+  if (!config.checkinCodes || !config.crossQuestions) {
+    console.log("TEMPORARY SETTINGS ACTIVE (docs/TEMPORARY_ROUND_SETTINGS.md):");
+    if (!config.checkinCodes) console.log("  - check-in codes are OFF: anyone who knows an Employee ID can start. Restore with CHECKIN_CODES=on");
+    if (!config.crossQuestions) console.log("  - the 10 shared cross-role questions are OFF: role questions only. Restore with CROSS_QUESTIONS=on");
+  }
   const lanIps = Object.values(require("os").networkInterfaces()).flat()
     .filter(n => n && n.family === "IPv4" && !n.internal).map(n => n.address);
   if (lanIps.length) console.log(`reachable from the network at: ${lanIps.map(ip => `http://${ip}:${config.port}`).join(", ")}`);
