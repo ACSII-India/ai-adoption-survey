@@ -116,6 +116,21 @@ cp "$file" "$BACKUP_DIR/render-results-$stamp.xlsx"
 cp "$file" "$LATEST"
 log "SAVED render-results-$stamp.xlsx ($(stat -c %s "$file") bytes)"
 
+# Second copy, on request, so the results survive losing the project folder.
+# MIRROR_DIR="" switches it off. NOTE: the default is on the same filesystem as
+# backup/, so it is protection against losing the folder, NOT against the disk
+# filling - point it at a different filesystem for that. Never fail the backup.
+MIRROR_DIR="${MIRROR_DIR-/home/sdj29/PROJECT/backups}"
+if [ -n "$MIRROR_DIR" ]; then
+  if mkdir -p "$MIRROR_DIR" 2>/dev/null \
+     && cp "$file" "$MIRROR_DIR/render-results-$stamp.xlsx" 2>/dev/null \
+     && cp "$file" "$MIRROR_DIR/render-results-latest.xlsx" 2>/dev/null; then
+    :
+  else
+    log "MIRROR failed to write $MIRROR_DIR (disk full or not writable) - the copy in $BACKUP_DIR is still good"
+  fi
+fi
+
 # Rebuild the review report (backup/AI Survey Review.xlsx). Needs Node and the
 # project's node_modules (npm ci); timers do not load nvm, so try it here.
 if [ -s "$HOME/.nvm/nvm.sh" ]; then
