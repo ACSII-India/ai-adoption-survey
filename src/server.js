@@ -455,9 +455,15 @@ app.get("/admin/api/code-failures", auth.requireReviewer, auth.requireAdmin, (re
 
 app.get("/admin/api/data", auth.requireReviewer, async (req, res) => {
   try {
-    const [responses, evidence] = await Promise.all([store.listResponses(), store.listEvidence()]);
+    const [responses, evidence, assessments] = await Promise.all([store.listResponses(), store.listEvidence(), store.listAssessments()]);
     const strip = r => { const o = Object.assign({}, r); delete o._index; return o; };
-    res.json({ responses: responses.map(strip), evidence: evidence.map(strip) });
+    // The confirmed result from the assessment job ("Assessment" tab), by
+    // Submission ID. Kept apart from the response rows so the Excel-sheet view
+    // still shows exactly the Responses columns.
+    const confirmed = {};
+    for (const a of assessments) if (a["Submission ID"] && a["Confirmed level"] !== "" && a["Confirmed level"] != null)
+      confirmed[a["Submission ID"]] = { level: a["Confirmed level"], name: a["Level name"], score: a.Score };
+    res.json({ responses: responses.map(strip), evidence: evidence.map(strip), confirmed });
   } catch (e) {
     console.error("load failed:", e.message);
     fail(res, 502, "load_failed", "The workbook could not be read. Check that the Excel file still exists and the app still has access.");

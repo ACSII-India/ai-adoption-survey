@@ -59,7 +59,7 @@
       const q = data.evidence.filter(e => !e["Reviewer decision"] && rows.some(r => r["Submission ID"] === e["Submission ID"]));
       h += q.length ? '<div style="margin-top:12px">' + q.map(evCard).join("") + "</div>" : "<p>Nothing waiting for review.</p>";
     } else {
-      h += `<div class="tw" style="margin-top:12px"><table><thead><tr><th>Name</th><th>Employee ID</th><th>Team role</th><th>Status</th><th class="n">Score %</th><th class="n">Level</th><th>Tier</th><th class="n">To review</th></tr></thead><tbody>${rows.map(r => `<tr class="click" tabindex="0" data-id="${esc(r["Submission ID"])}"><td>${esc(r.Name)}<br><span class="hint">${esc(r.Department)}</span></td><td>${esc(r["Respondent ID (Employee ID)"])}</td><td>${esc(r["Team role"])}</td><td>${esc(r.Status)}</td><td class="n">${esc(r["Score %"])}</td><td class="n">${esc(r["Level score"])}</td><td>${esc(r["Provisional tier"])}</td><td class="n">${r.Examples ? esc(r["Examples to review"]) + " of " + esc(r.Examples) : ""}</td></tr>`).join("")}</tbody></table></div>`;
+      h += `<div class="tw" style="margin-top:12px"><table><thead><tr><th>Name</th><th>Employee ID</th><th>Team role</th><th>Status</th><th class="n" title="From the assessment: level plus the share of the next level already in place">Confirmed score</th><th class="n" title="From the letter answers alone, before any example is judged">Score % (answers)</th><th class="n" title="From the letter answers alone, before any example is judged">Level (answers)</th><th>Tier (answers)</th><th class="n">To review</th></tr></thead><tbody>${rows.map(r => `<tr class="click" tabindex="0" data-id="${esc(r["Submission ID"])}"><td>${esc(r.Name)}<br><span class="hint">${esc(r.Department)}</span></td><td>${esc(r["Respondent ID (Employee ID)"])}</td><td>${esc(r["Team role"])}</td><td>${esc(r.Status)}</td><td class="n">${confirmedCell(r)}</td><td class="n">${esc(r["Score %"])}</td><td class="n">${esc(r["Level score"])}</td><td>${esc(r["Provisional tier"])}</td><td class="n">${r.Examples ? esc(r["Examples to review"]) + " of " + esc(r.Examples) : ""}</td></tr>`).join("")}</tbody></table></div>`;
     }
     h += '</div><div id="detail"></div>';
     $("main").innerHTML = h;
@@ -70,6 +70,23 @@
     document.querySelectorAll("tr.click").forEach(tr => { const go = () => { sel = tr.dataset.id; detail(); $("detail").scrollIntoView({ block: "start" }); }; tr.onclick = go; tr.onkeydown = e => { if (e.key === "Enter") go(); }; });
     bindReviews($("main"));
     if (tab === "people") detail();
+  }
+
+  // Confirmed result from the assessment job (the "Assessment" tab). The Score %,
+  // Level and Tier columns are worked out from the letter answers alone at
+  // submission, before any Level 5-7 example is judged, so they can be higher.
+  const confirmedOf = r => (data.confirmed || {})[r["Submission ID"]];
+  // The score exactly as the assessment saved it (level + share of the next
+  // level, one decimal); a whole number is shown as 4.0, never rounded further.
+  const scoreText = v => (v === "" || v == null || isNaN(Number(v))) ? String(v ?? "") : Number(v).toFixed(1);
+  function confirmedCell(r) {
+    const c = confirmedOf(r);
+    if (c) return `<b>${esc(scoreText(c.score))}</b><br><span class="hint">Level ${esc(c.level)} ${esc(c.name)}</span>`;
+    return r.Status === "Submitted" ? '<span class="hint">Not assessed yet</span>' : "";
+  }
+  function confirmedLine(r) {
+    const c = confirmedOf(r);
+    return c ? `<b>Confirmed score ${esc(scoreText(c.score))} (Level ${esc(c.level)} ${esc(c.name)}).</b> ` : (r.Status === "Submitted" ? "Not assessed yet. " : "");
   }
 
   function evCard(e) {
@@ -96,7 +113,7 @@
     const r = data.responses.find(x => x["Submission ID"] === sel);
     if (!r) { box.innerHTML = ""; return; }
     const answers = Object.keys(r).filter(k => /^[RC]\d\d$/.test(k)).map(k => `<td>${k}: <strong>${esc(r[k])}</strong></td>`);
-    let h = `<div class="panel"><h2>${esc(r.Name)}</h2><p class="hint" style="margin-top:0">Employee ID ${esc(r["Respondent ID (Employee ID)"])}, ${esc(r.Email)}${r.Department ? ", " + esc(r.Department) : ""}<br>${esc(r["Team role"])}, ${esc(r.Role)} questionnaire. Score ${esc(r["Score %"])}%, Level ${esc(r["Current level"])} ${esc(r["Level name"])} (${esc(r["Level score"])}), ${esc(r["Provisional tier"])}. Submitted ${esc(String(r["Submitted at (UTC)"]).slice(0, 16).replace("T", " "))} UTC. Status: ${esc(r.Status)}.</p>`;
+    let h = `<div class="panel"><h2>${esc(r.Name)}</h2><p class="hint" style="margin-top:0">Employee ID ${esc(r["Respondent ID (Employee ID)"])}, ${esc(r.Email)}${r.Department ? ", " + esc(r.Department) : ""}<br>${esc(r["Team role"])}, ${esc(r.Role)} questionnaire. ${confirmedLine(r)}From the answers alone: score ${esc(r["Score %"])}%, Level ${esc(r["Current level"])} ${esc(r["Level name"])} (${esc(r["Level score"])}), ${esc(r["Provisional tier"])}. Submitted ${esc(String(r["Submitted at (UTC)"]).slice(0, 16).replace("T", " "))} UTC. Status: ${esc(r.Status)}.</p>`;
     h += `<h3>Result report</h3><div id="rlinkbox"><p class="hint">Loading…</p></div>`;
     const evs = evFor(sel);
     if (evs.length) h += "<h3>Evidence</h3>" + evs.map(evCard).join("");

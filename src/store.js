@@ -152,6 +152,7 @@ class ExcelStore {
   // Assessment tabs are written only for the local Excel file (trial mode) so far.
   async saveAssessment() { return false; }
   async listAssessmentEvidence() { return []; }
+  async listAssessments() { return []; }
   async mergeFrom() { return false; }
   async purge() { return false; }
   async download() { return this.graph.raw(`${this.item}/content`); }
@@ -308,6 +309,15 @@ class LocalFileStore {
     });
   }
 
+  // Rows of the "Assessment" tab (one per assessed check-in: the confirmed level).
+  async listAssessments() {
+    const wb = await this.load();
+    const ws = wb.getWorksheet("Assessment");
+    if (!ws) return [];
+    const headers = (ws.getRow(1).values || []).slice(1).map(v => String(this.clean(v)));
+    return this.rows(ws, headers);
+  }
+
   // Rows of the "Assessment evidence" tab for one submission (judgements included).
   async listAssessmentEvidence(submissionId) {
     const wb = await this.load();
@@ -454,6 +464,7 @@ class MemoryStore {
   }
   async saveAssessment() { return false; }
   async listAssessmentEvidence() { return []; }
+  async listAssessments() { return []; }
   async mergeFrom() { return false; }
   async purge() { return false; }
   async download() { return null; }
