@@ -6,6 +6,8 @@
 
 const { rules, CRITERIA_LABELS } = require("./lib.js");
 
+// A score exactly as worked out (4.25, 4.33, 4.5), a whole number as 4.0.
+const scoreText = v => (v === "" || v == null || isNaN(Number(v))) ? String(v ?? "") : Number.isInteger(Number(v)) ? Number(v).toFixed(1) : String(Math.round(Number(v) * 100) / 100);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const C = { ink: "#1b1f24", muted: "#5b6470", rule: "#d9dee5", brand: "#1f3864", ok: "#1a7f37", warn: "#9a6700", no: "#b42318", soft: "#f4f6f9", hi: "#e8eff9" };
 const LEVEL_LINE = {
@@ -65,12 +67,12 @@ function renderIndividual(person, result, { cycle, contact, trend }) {
   <div style="font-size:11px;color:${C.muted};text-transform:uppercase;letter-spacing:.05em">Your level</div>
   <div style="font-size:22px;font-weight:700;color:${C.brand};margin:1px 0">Level ${lv} – ${esc(name)}</div>
   <div style="font-size:13px">${esc(LEVEL_LINE[lv])}</div>
-  ${trend ? `<div style="font-size:12.5px;margin-top:4px"><b>Since ${esc(trend.cycle)}:</b> Level ${trend.prevLevel} → Level ${lv} ${trend.change > 0 ? `<span style="color:${C.ok}">▲ up ${trend.change}</span>` : trend.change < 0 ? `<span style="color:${C.no}">▼ down ${-trend.change}</span>` : `<span style="color:${C.muted}">no change</span>`} · score ${Number(trend.prevScore).toFixed(1)} → ${result.conf.score.toFixed(1)}</div>` : ""}
+  ${trend ? `<div style="font-size:12.5px;margin-top:4px"><b>Since ${esc(trend.cycle)}:</b> Level ${trend.prevLevel} → Level ${lv} ${trend.change > 0 ? `<span style="color:${C.ok}">▲ up ${trend.change}</span>` : trend.change < 0 ? `<span style="color:${C.no}">▼ down ${-trend.change}</span>` : `<span style="color:${C.muted}">no change</span>`} · score ${scoreText(trend.prevScore)} → ${scoreText(result.conf.score)}</div>` : ""}
   ${differ ? `<div style="font-size:12px;color:${C.muted};margin-top:4px">From your answers alone you would be Level ${self.level}. Levels 5–7 count only when an example shows the practice.</div>` : ""}
 </td>
 <td style="padding:12px 14px;text-align:right;white-space:nowrap;vertical-align:top">
   <div style="font-size:11px;color:${C.muted};text-transform:uppercase;letter-spacing:.05em">Score</div>
-  <div style="font-size:22px;font-weight:700;color:${C.brand}">${conf.score.toFixed(1)}<span style="font-size:13px;color:${C.muted};font-weight:400"> / 7</span></div>
+  <div style="font-size:22px;font-weight:700;color:${C.brand}">${scoreText(conf.score)}<span style="font-size:13px;color:${C.muted};font-weight:400"> / 7</span></div>
 </td></tr></table>`;
 
   // 2. Ladder, one row per measure, one column per level
@@ -162,8 +164,8 @@ function renderEmail(person, result, { cycle, trend, email }) {
   add(P("Thank you for completing the AI adoption check-in. Your result is attached as a one-page PDF."),
     "Thank you for completing the AI adoption check-in. Your result is attached as a one-page PDF.");
   const trendLine = trend ? `Since ${trend.cycle}: Level ${trend.prevLevel} → Level ${lv} (${trend.change > 0 ? `up ${trend.change}` : trend.change < 0 ? `down ${-trend.change}` : "no change"}).` : "";
-  add(P(`<b>Your level: Level ${lv} – ${esc(name)} (score ${conf.score.toFixed(1)} of 7)</b><br>${esc(LEVEL_LINE[lv])}${trendLine ? `<br>${esc(trendLine)}` : ""}`),
-    `Your level: Level ${lv} – ${name} (score ${conf.score.toFixed(1)} of 7)\n${LEVEL_LINE[lv]}${trendLine ? "\n" + trendLine : ""}`);
+  add(P(`<b>Your level: Level ${lv} – ${esc(name)} (score ${scoreText(conf.score)} of 7)</b><br>${esc(LEVEL_LINE[lv])}${trendLine ? `<br>${esc(trendLine)}` : ""}`),
+    `Your level: Level ${lv} – ${name} (score ${scoreText(conf.score)} of 7)\n${LEVEL_LINE[lv]}${trendLine ? "\n" + trendLine : ""}`);
 
   if (!nextLevel) {
     add(P("You have reached the top level. Keep sharing what works so others can follow."), "You have reached the top level. Keep sharing what works so others can follow.");

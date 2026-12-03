@@ -255,7 +255,7 @@
   function summaryHTML(s) {
     if (!s) return "";
     const list = a => a.map(esc).join(", ").replace(/, ([^,]*)$/, " or $1");
-    return `<div style="background:var(--soft,#eef3fb);border-radius:8px;padding:12px 14px;margin:8px 0 4px"><div style="font-size:20px;font-weight:700">Level ${s.level} – ${esc(s.levelName)} <span style="font-size:14px;font-weight:400">· score ${Number(s.score).toFixed(1)} of 7</span></div>` +
+    return `<div style="background:var(--soft,#eef3fb);border-radius:8px;padding:12px 14px;margin:8px 0 4px"><div style="font-size:20px;font-weight:700">Level ${s.level} – ${esc(s.levelName)} <span style="font-size:14px;font-weight:400">· score ${Number.isInteger(Number(s.score)) ? Number(s.score).toFixed(1) : Number(s.score)} of 7</span></div>` +
       (s.next ? `<div style="margin-top:6px"><b>Next: Level ${s.next.level} – ${esc(s.next.name)}.</b> ${s.next.have.length ? `You have ${s.next.have.map(esc).join(", ")}. ` : ""}Complete at least ${s.next.stillNeeded} of: ${list(s.next.from)}.</div>` : `<div style="margin-top:6px">You have reached the top level.</div>`) + "</div>";
   }
 

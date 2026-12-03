@@ -150,7 +150,7 @@ Same structure as the leadership summary, filtered to the BU: headline, measures
 ## Wording rules (all reports)
 
 - Plain words, short sentences, active voice. Say "practice", "example", "check", not internal names.
-- Numbers come only from the workbook. Round scores to one decimal and shares to whole percentages.
+- Numbers come only from the workbook. Show scores exactly, to two decimals at most (4.25, 4.33, 4.5; a whole number as 4.0), never rounded to one decimal; round shares to whole percentages.
 - Groups with fewer than 5 people, or below 60% coverage, show "Not enough responses" for their level.
 - Trend statements always name both cycles, e.g. "Level 3 in Baseline 2026 → Level 4 in Q1 2027".
 - If the rules version differs between cycles, say that changes may come from the rules.

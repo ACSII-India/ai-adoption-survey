@@ -133,7 +133,7 @@ function groupStats(members, size) {
   return {
     people: n, size: size || "", coverage: size ? n / size : "",
     groupLevel: enough ? median(levels) : "Not enough responses",
-    groupScore: n ? Math.round(avg(members.map(m => m.r.conf.score)) * 10) / 10 : "",
+    groupScore: n ? Math.round(avg(members.map(m => m.r.conf.score)) * 100) / 100 : "",
     spread: [0, ...LEVELS].map(L => levels.filter(l => l === L).length),
     adoption: n ? levels.filter(l => l >= 3).length / n : 0,
     advanced: n ? levels.filter(l => l >= 5).length / n : 0,

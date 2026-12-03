@@ -178,7 +178,9 @@ function score(person, judgements) {
     for (const p of per) { if (p.reached) level = p.level; else break; }
     const next = per[level]; // undefined at Level 7
     const s = level === 7 ? 7 : level + (next && next.total ? next.count / next.total : 0);
-    return { per, level, score: Math.round(s * 10) / 10 };
+    // Exact to two decimals (4 + 1/4 = 4.25, 4 + 1/3 = 4.33), never one: a
+    // one-decimal score rounds 4.25 up to 4.3.
+    return { per, level, score: Math.round(s * 100) / 100 };
   };
   const self = ladder("self"), conf = ladder("confirmed");
 
