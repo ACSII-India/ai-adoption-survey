@@ -131,6 +131,21 @@ if [ -n "$MIRROR_DIR" ]; then
   fi
 fi
 
+# Keep the local surveyor copy (http://localhost:3100/admin, which reads this
+# file on every page load) showing the latest check-ins. It is a view only:
+# anything changed on that page is overwritten here by the next new download.
+# Copy then rename, so the page never reads a half-written file.
+# LOCAL_ADMIN_COPY="" switches it off. Never fail the backup.
+LOCAL_ADMIN_COPY="${LOCAL_ADMIN_COPY-$BACKUP_DIR/admin-local-working.xlsx}"
+if [ -n "$LOCAL_ADMIN_COPY" ]; then
+  if cp "$file" "$LOCAL_ADMIN_COPY.tmp" 2>/dev/null && mv -f "$LOCAL_ADMIN_COPY.tmp" "$LOCAL_ADMIN_COPY" 2>/dev/null; then
+    :
+  else
+    rm -f "$LOCAL_ADMIN_COPY.tmp" 2>/dev/null || true
+    log "LOCAL ADMIN COPY failed to write $LOCAL_ADMIN_COPY"
+  fi
+fi
+
 # Rebuild the review report (backup/AI Survey Review.xlsx). Needs Node and the
 # project's node_modules (npm ci); timers do not load nvm, so try it here.
 if [ -s "$HOME/.nvm/nvm.sh" ]; then
