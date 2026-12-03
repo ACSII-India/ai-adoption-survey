@@ -1,0 +1,20 @@
+# Local surveyor page at http://localhost:3100/admin, for the surveyor alone.
+# It reads backup/admin-local-working.xlsx, which the backup job refreshes on
+# every new download, so it is a view of the live results (changes made here
+# are overwritten). Settings: ~/.config/ai-survey/admin-3100.env (not in git;
+# it must set HOST=127.0.0.1, because a trial copy with no passcode signs in
+# anyone who reaches it).
+# Install: cp scripts/systemd/ai-survey-admin-local.service ~/.config/systemd/user/
+#          systemctl --user daemon-reload && systemctl --user enable --now ai-survey-admin-local
+[Unit]
+Description=AI adoption survey: local surveyor page on localhost:3100
+After=network.target
+
+[Service]
+WorkingDirectory=%h/PROJECTS/ai-adoption-survey
+ExecStart=/bin/bash -c '. "$HOME/.nvm/nvm.sh" >/dev/null 2>&1 && nvm use --silent 22 >/dev/null 2>&1; exec node --env-file=%h/.config/ai-survey/admin-3100.env src/server.js'
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
