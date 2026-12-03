@@ -126,7 +126,9 @@ app.post("/api/people/lookup", limiter(10, 30), (req, res) => {
     tries.delete(key);
   }
   const pr = people.profileOf(p);
-  res.json({ name: pr.name, empId: p.empId, emailShown: people.mask(pr.email), teamRole: pr.teamRole, qset: pr.qset, questionnaire: bank.questionnaires[pr.qset].name, probation: pr.probation, token: personToken(keyOf(p)) });
+  // The role is not sent: the applicant never sees it. The server takes it from
+  // the employee list again at submit and stores it in the results Excel.
+  res.json({ name: pr.name, empId: p.empId, emailShown: people.mask(pr.email), qset: pr.qset, probation: pr.probation, token: personToken(keyOf(p)) });
 });
 // The person as the server knows them, from what the browser sent. With codes
 // issued, the browser must also hold the token from a successful lookup.
@@ -267,8 +269,8 @@ app.post("/api/submit", limiter(60, 10), async (req, res) => {
     if (ar.practices.some(p => p.needsProof && p.claimed)) results.setPending(submissionId);
     else { report = { pending: false, html: renderIndividual(person, ar, { cycle: config.cycleName, contact: false }) }; results.setReady(submissionId, report.html, "survey"); }
   } catch (e) { console.error("report failed:", e.message); results.setPending(submissionId); }
-  if (!config.showResults) return res.json({ submissionId, receipt: hmac(`receipt|${submissionId}`), reportWithheld: true, questionnaire: bank.questionnaires[qset].name });
-  res.json({ submissionId, receipt: hmac(`receipt|${submissionId}`), report, result: s, questionnaire: bank.questionnaires[qset].name, examples: evidenceRows.map(e => ({ questionId: e["Question ID"], useCase: e["Use case"], rating: e["AI rating"], summary: e["AI summary"] })) });
+  if (!config.showResults) return res.json({ submissionId, receipt: hmac(`receipt|${submissionId}`), reportWithheld: true });
+  res.json({ submissionId, receipt: hmac(`receipt|${submissionId}`), report, result: s, examples: evidenceRows.map(e => ({ questionId: e["Question ID"], useCase: e["Use case"], rating: e["AI rating"], summary: e["AI summary"] })) });
 });
 
 function resultsEmail(r) {

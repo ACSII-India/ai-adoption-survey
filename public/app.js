@@ -7,7 +7,7 @@
   const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   // The profile comes from the employee list (standard master sheet) by Employee ID;
   // people on probation without an ID use their work email (lookupEmail).
-  const blank = () => ({ profile: { found: false, name: "", empId: "", email: "", teamRole: "", qset: "", probation: false, lookupEmail: "" }, qset: "", answers: {}, evidence: {}, verifyToken: "", submitted: null });
+  const blank = () => ({ profile: { found: false, name: "", empId: "", email: "", qset: "", probation: false, lookupEmail: "" }, qset: "", answers: {}, evidence: {}, verifyToken: "", submitted: null });
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
   const qs = () => Scoring.questionsFor(bank, st.qset);
   const scale = lv => Scoring.scaleFor(bank, lv);
@@ -51,9 +51,9 @@
     parts.push(bubble("bot", `Hi! This check-in places you on the 7-level AI adoption scale for your role (${esc(cfg.cycle)}). It takes about 30 to 35 minutes: a short set of multiple-choice questions, plus a short example whenever you claim advanced use (Level 5 and above).\n\nAnswer for what you do today, not what you plan to do. Do not paste customer data, credentials, or confidential content; describe it and add a link instead.`));
     if (p.found && st.qset) {
       parts.push(bubble("bot", "First, your details."));
-      parts.push(bubble("me", `${esc(p.name)}\n${p.probation ? "Employee ID: not assigned yet (on probation)" : "Employee ID: " + esc(p.empId)}\n${esc(p.email)}\nRole: ${esc(p.teamRole)}`));
+      parts.push(bubble("me", `${esc(p.name)}\n${p.probation ? "Employee ID: not assigned yet (on probation)" : "Employee ID: " + esc(p.empId)}\n${esc(p.email)}`));
       const nRole = roleCount(), nCross = (bank.cross || []).length;
-      parts.push(bubble("bot", `Thanks. You will answer the ${esc(bank.questionnaires[st.qset].name)} questions: ${nRole} for the role${nCross ? ` and ${nCross} shared across all roles` : ""}.`));
+      parts.push(bubble("bot", `Thanks. You will answer ${nRole + nCross} questions about how you use AI in your work.`));
       const list = qs();
       list.forEach((q, i) => {
         const a = st.answers[q.id]; if (!a) return;
@@ -134,15 +134,15 @@
           <div><label class="f" for="nm">Name</label><input id="nm" value="${esc(f.name)}" disabled></div>
           <div><label class="f" for="eid">Employee ID</label><input id="eid" value="${esc(f.probation ? "Not assigned yet (on probation)" : f.empId)}" disabled></div>
           <div><label class="f" for="em">Work email</label><input id="em" value="${esc(f.emailShown)}" disabled></div>
-          <div><label class="f" for="rl">Role</label><input id="rl" value="${esc(f.teamRole)}" disabled></div></div>
-          <p class="hint" style="margin:10px 0 0">You will answer the ${esc(f.questionnaire)} questions. Something not right? Message ${owner} on Microsoft Teams.</p>
+          </div>
+          <p class="hint" style="margin:10px 0 0">Something not right? Message ${owner} on Microsoft Teams.</p>
           <div class="row"><button class="btn" id="go" type="button">Continue</button><button class="btn ghost" id="notme" type="button">This is not me</button></div></div>`;
         $("notme").onclick = () => { found = null; ask(); };
         $("go").onclick = () => {
           // Answers already given stay only if the questionnaire is the same.
           if (st.qset !== f.qset) { st.answers = {}; st.evidence = {}; }
           if (f.lookupEmail !== st.profile.lookupEmail || f.empId !== st.profile.empId) st.verifyToken = "";
-          st.profile = { found: true, name: f.name, empId: f.empId, email: f.emailShown, teamRole: f.teamRole, qset: f.qset, probation: !!f.probation, lookupEmail: f.lookupEmail, token: f.token || "" };
+          st.profile = { found: true, name: f.name, empId: f.empId, email: f.emailShown, qset: f.qset, probation: !!f.probation, lookupEmail: f.lookupEmail, token: f.token || "" };
           st.qset = f.qset; save(); render();
         };
         $("go").focus();
