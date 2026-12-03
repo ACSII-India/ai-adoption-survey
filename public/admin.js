@@ -77,9 +77,9 @@
   // they come before any example is judged and use an older rule, so they
   // mislead either way. They stay in the Excel (Spreadsheet view).
   const confirmedOf = r => (data.confirmed || {})[r["Submission ID"]];
-  // The score exactly as the assessment saved it (level + share of the next
-  // level, one decimal); a whole number is shown as 4.0, never rounded further.
-  const scoreText = v => (v === "" || v == null || isNaN(Number(v))) ? String(v ?? "") : Number(v).toFixed(1);
+  // The exact confirmed score (level + share of the next level, to two decimals
+  // at most: 4.25, 4.33, 4.5); a whole number shows as 4.0.
+  const scoreText = v => (v === "" || v == null || isNaN(Number(v))) ? String(v ?? "") : Number.isInteger(Number(v)) ? Number(v).toFixed(1) : String(Number(v));
   function confirmedCell(r) {
     const c = confirmedOf(r);
     if (c) return `<b>${esc(scoreText(c.score))}</b><br><span class="hint">Level ${esc(c.level)} ${esc(c.name)}</span>`;

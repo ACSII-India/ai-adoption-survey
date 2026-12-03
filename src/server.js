@@ -455,6 +455,22 @@ app.get("/admin/api/me", auth.requireReviewer, (req, res) => {
 // Wrong check-in codes (newest first), for the surveyor.
 app.get("/admin/api/code-failures", auth.requireReviewer, auth.requireAdmin, (req, res) => res.json({ failures: codeFailures.slice().reverse() }));
 
+// The confirmed score unrounded: level + share of the next level's practices in
+// place, from that row's own counts ("L5 (needs 2 of 4)" = 1 gives 4 + 1/4 =
+// 4.25). The saved "Score" is rounded to one decimal (4.3); fall back to it
+// only when the counts are missing. An empty count is not taken as zero.
+function exactScore(a) {
+  const level = Number(a["Confirmed level"]);
+  if (!Number.isFinite(level)) return a.Score;
+  if (level >= 7) return 7;
+  // The tab has one set of these columns per question count (30 for the
+  // baseline, 20 with the shared questions off); a row fills only its own set.
+  const col = Object.keys(a).find(k => new RegExp(`^L${level + 1} \\(needs \\d+ of \\d+\\)$`).test(k) && String(a[k] ?? "").trim() !== "");
+  const total = col ? Number(col.match(/of (\d+)\)$/)[1]) : 0, count = col ? Number(a[col]) : NaN;
+  if (!total || !Number.isFinite(count)) return a.Score;
+  return Math.round((level + count / total) * 100) / 100;
+}
+
 app.get("/admin/api/data", auth.requireReviewer, async (req, res) => {
   try {
     const [responses, evidence, assessments] = await Promise.all([store.listResponses(), store.listEvidence(), store.listAssessments()]);
@@ -464,7 +480,7 @@ app.get("/admin/api/data", auth.requireReviewer, async (req, res) => {
     // still shows exactly the Responses columns.
     const confirmed = {};
     for (const a of assessments) if (a["Submission ID"] && a["Confirmed level"] !== "" && a["Confirmed level"] != null)
-      confirmed[a["Submission ID"]] = { level: a["Confirmed level"], name: a["Level name"], score: a.Score };
+      confirmed[a["Submission ID"]] = { level: a["Confirmed level"], name: a["Level name"], score: exactScore(a) };
     res.json({ responses: responses.map(strip), evidence: evidence.map(strip), confirmed });
   } catch (e) {
     console.error("load failed:", e.message);
