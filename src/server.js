@@ -544,8 +544,8 @@ app.use((err, req, res, next) => {
   fail(res, 500, "server_error", "Something went wrong on the server.");
 });
 
-app.listen(config.port, () => {
-  console.log(`AI adoption survey listening on ${config.baseUrl} (port ${config.port})${config.mock ? " in DEV_MOCK mode" : ""}`);
+const onListen = () => {
+  console.log(`AI adoption survey listening on ${config.baseUrl} (port ${config.port}${config.host ? ", " + config.host + " only" : ""})${config.mock ? " in DEV_MOCK mode" : ""}`);
   if (!config.checkinCodes || !config.crossQuestions || !config.showResults) {
     console.log("TEMPORARY SETTINGS ACTIVE (docs/TEMPORARY_ROUND_SETTINGS.md):");
     if (!config.checkinCodes) console.log("  - check-in codes are OFF: anyone who knows an Employee ID can start. Restore with CHECKIN_CODES=on");
@@ -554,5 +554,6 @@ app.listen(config.port, () => {
   }
   const lanIps = Object.values(require("os").networkInterfaces()).flat()
     .filter(n => n && n.family === "IPv4" && !n.internal).map(n => n.address);
-  if (lanIps.length) console.log(`reachable from the network at: ${lanIps.map(ip => `http://${ip}:${config.port}`).join(", ")}`);
-});
+  if (lanIps.length && !config.host) console.log(`reachable from the network at: ${lanIps.map(ip => `http://${ip}:${config.port}`).join(", ")}`);
+};
+if (config.host) app.listen(config.port, config.host, onListen); else app.listen(config.port, onListen);

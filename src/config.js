@@ -22,6 +22,10 @@ const port = Number(env.PORT || 3000);
 module.exports = {
   mock,
   port,
+  // Optional: the network address to listen on. HOST=127.0.0.1 keeps a local
+  // copy reachable from this computer only (its trial sign-in opens for any
+  // visitor when BASE_URL is localhost). Unset: all addresses, as on Render.
+  host: (env.HOST || "").trim(),
   baseUrl: (env.BASE_URL || `http://localhost:${port}`).replace(/\/$/, ""),
   sessionSecret: mock ? (env.SESSION_SECRET || "dev-only-secret-change-me") : required("SESSION_SECRET"),
 
