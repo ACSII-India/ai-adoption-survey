@@ -73,6 +73,15 @@ fi
 # A valid .xlsx is a zip file starting with "PK". Anything else means there are
 # no submissions since the last restart (no file yet) or the request failed.
 if [ "$code" != "200" ] || [ ! -s "$file" ] || [ "$(head -c2 "$file")" != "PK" ]; then
+  # Render answered but has no usable workbook (an empty file was seen right
+  # after a deploy). Send the previous copy back: the restore merges it with
+  # anything on Render and never overwrites, so this is safe to repeat.
+  if [ "$code" = "200" ] && [ -s "$LATEST" ]; then
+    rmsg="$(curl -sS --max-time 120 -H @"$work/auth.hdr" -H 'Content-Type: application/octet-stream' \
+      --data-binary @"$LATEST" -w ' HTTP %{http_code}' "$RENDER_URL/api/results/restore-workbook" 2>&1 || true)"
+    log "RESTORED empty workbook on Render from the previous copy: $(printf '%s' "$rmsg" | tail -c 200)"
+    exit 0
+  fi
   log "SKIP no workbook available yet (HTTP $code)"
   exit 0
 fi
