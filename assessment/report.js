@@ -20,7 +20,7 @@
 const fs = require("fs");
 const path = require("path");
 const ExcelJS = require("exceljs");
-const { bank, rules, LEVELS, CRITERIA_LABELS, loadResults, score, decide, toCount, statusText, median } = require("./lib.js");
+const { bank, rules, LEVELS, CRITERIA_LABELS, loadResults, score, decide, toCount, statusText, median, copiedExamples } = require("./lib.js");
 const { spawnSync } = require("child_process");
 const { renderIndividual, renderEmail } = require("./individual.js");
 const { buildEml } = require("./eml.js");
@@ -86,6 +86,11 @@ function validate(batchesDir, judgements) {
         }
       }
       if (typeof j.lowerLevel !== "boolean") problems.push(`${it.key}: "lowerLevel" must be true or false`);
+      // RUBRIC.md B6 (rules 1.1): is it about the question, and does it read as generated?
+      if (typeof j.relevant !== "boolean") problems.push(`${it.key}: "relevant" must be true or false (RUBRIC.md B6)`);
+      else if (j.relevant === false && !String(j.relevanceNote || "").trim()) problems.push(`${it.key}: "relevanceNote" is needed when "relevant" is false`);
+      if (!j.aiWritten || typeof j.aiWritten.likely !== "boolean") problems.push(`${it.key}: "aiWritten.likely" must be true or false (RUBRIC.md B6)`);
+      else if (j.aiWritten.likely && !String(j.aiWritten.signs || "").trim()) problems.push(`${it.key}: "aiWritten.signs" is needed when "likely" is true`);
       if (!j.reason) problems.push(`${it.key}: "reason" is empty`);
       const d = decide(it.level, j);
       if (d.decision !== "Meets" && !j.improve) problems.push(`${it.key}: "improve" is needed when the decision is ${d.decision}`);
@@ -176,18 +181,24 @@ async function main() {
   const { skipped, cycle } = loaded;
   const org = await loadOrg(o.org ? path.resolve(o.org) : null);
   const notInOrg = [];
+  // Copies between people are looked for across every active check-in, not only --only.
+  const copies = copiedExamples(loaded.people);
   const results = people.map(p => {
     const m = org ? org.get(p.empId.trim().toLowerCase()) : null;
     if (org && !m) notInOrg.push(p);
     const info = m || { department: "", bu: "", director: "", manager: "", techLead: "", projectTeams: [] };
     if (info.department) p.department = info.department;
-    return { p, org: info, r: score(p, judgements) };
+    return { p, org: info, r: score(p, judgements, copies.get(p.submissionId)) };
   });
+  // Disqualified people (answer checks, RUBRIC.md Part C) take the check-in
+  // again: they are listed, but left out of every group figure and the history.
+  const counted = results.filter(x => !x.r.disqualified);
+  const disq = results.filter(x => x.r.disqualified);
 
   // Trend against the previous cycle (history/ snapshots)
   const histDir = path.resolve(o["history-dir"] || path.join(__dirname, "history"));
   const prev = o["no-trend"] ? null : history.findPrevious(histDir, cycle, o.previous);
-  const trends = prev ? history.personTrends(results, prev) : [];
+  const trends = prev ? history.personTrends(counted, prev) : [];
   const trendById = new Map(trends.map(t => [String(t.empId).toLowerCase(), t]));
   const rulesNote = prev && prev.rulesVersion !== rules.version
     ? `Rules changed from version ${prev.rulesVersion} to ${rules.version}: some change may come from the rules, not from people.` : "";
@@ -197,19 +208,20 @@ async function main() {
   const levelName = l => rules.levelNames[l];
 
   // Summary
-  const orgStats = groupStats(results, org ? org.size : 0);
+  const orgStats = groupStats(counted, org ? org.size : 0);
   const evAll = results.flatMap(x => x.r.practices.filter(p => p.needsProof && p.claimed));
   const dec = d => evAll.filter(p => (p.decision ? p.decision.decision : "Not assessed") === d).length;
   const sum = wb.addWorksheet("Summary");
   sum.columns = [{ width: 40 }, { width: 18 }, { width: 12 }];
   const t = sum.addRow(["AI adoption assessment"]); t.font = { bold: true, size: 16, color: { argb: "FF1F3864" } };
   [["Cycle", cycle], ["Generated", new Date().toLocaleString()], ["Source file", path.resolve(o.in)], ["Org file", o.org ? path.resolve(o.org) : "Not provided"],
-   ["People assessed", results.length], ["Left out (inactive, superseded, test)", skipped.length], ["Org headcount", org ? org.size : "—"],
+   ["People assessed", results.length], ["Disqualified (take the check-in again; not in the figures)", disq.length],
+   ["Left out (inactive, superseded, test)", skipped.length], ["Org headcount", org ? org.size : "—"],
    ["Coverage", org ? orgStats.coverage : "—"], ["Organisation level (median)", orgStats.groupLevel], ["Organisation score (average)", orgStats.groupScore],
    ["Adoption (Level 3+)", orgStats.adoption], ["Advanced (Level 5+)", orgStats.advanced], ["Multipliers (Level 6+)", orgStats.multipliers],
    ["Cross-role score (10 common questions)", orgStats.cross], ["Examples: Meets", dec("Meets")], ["Examples: Needs more evidence", dec("Needs more evidence")],
    ["Examples: Does not meet", dec("Does not meet")], ["Examples: Not assessed", dec("Not assessed")],
-   ["People with flags", results.filter(x => x.r.flags.length).length], ["Respondents not in the org file", org ? notInOrg.length : "—"],
+   ["People with flags", results.filter(x => x.r.flags.length).length], ["People with answer checks", results.filter(x => x.r.checks.length).length], ["Respondents not in the org file", org ? notInOrg.length : "—"],
    ["Rules version", rules.version],
    ["Compared with cycle", prev ? `${prev.cycle} (rules ${prev.rulesVersion})` : "No earlier cycle found"],
    ...(prev ? [["Organisation level then → now", `${groupStats(history.membersFromSnapshot(prev), 0).groupLevel} → ${orgStats.groupLevel}`],
@@ -220,7 +232,7 @@ async function main() {
     .forEach(([k, v]) => { const r = sum.addRow([k, v]); r.getCell(1).font = { bold: true }; if (typeof v === "number" && v > 0 && v < 1) r.getCell(2).numFmt = "0%"; });
   sum.addRow([]);
   const sh = sum.addRow(["Level", "People", "Share"]); sh.font = { bold: true };
-  [0, ...LEVELS].forEach((L, i) => { const r = sum.addRow([`${L} ${levelName(L)}`, orgStats.spread[i], results.length ? orgStats.spread[i] / results.length : 0]); r.getCell(3).numFmt = "0%"; });
+  [0, ...LEVELS].forEach((L, i) => { const r = sum.addRow([`${L} ${levelName(L)}`, orgStats.spread[i], counted.length ? orgStats.spread[i] / counted.length : 0]); r.getCell(3).numFmt = "0%"; });
 
   // Individuals
   const indiv = results.map(({ p, org: g, r }) => {
@@ -228,7 +240,9 @@ async function main() {
     const row = {
       "Employee ID": p.empId, Name: p.name, Email: p.email, "Team role": p.teamRole, Role: p.role, Department: p.department,
       "Project team": g.projectTeams.join("; "), BU: g.bu, Director: g.director, Manager: g.manager, "Tech lead": g.techLead,
-      "Confirmed level": r.conf.level, "Level name": levelName(r.conf.level), Score: r.conf.score,
+      // A disqualified check-in has no level: the person takes it again.
+      Result: r.disqualified ? "Disqualified" : "Assessed",
+      "Confirmed level": r.disqualified ? "" : r.conf.level, "Level name": r.disqualified ? "Disqualified" : levelName(r.conf.level), Score: r.disqualified ? "" : r.conf.score,
       "Level from answers": r.self.level, "Next level": nl ? nl.level : "Top",
       "Next level: you have": nl ? nl.have.map(x => x.useCase).join("; ") : "",
       "Next level: complete at least": nl ? nl.stillNeeded : "",
@@ -237,16 +251,22 @@ async function main() {
       "Examples meet": evs.filter(x => x.decision && x.decision.decision === "Meets").length,
       "Examples need more": evs.filter(x => x.decision && x.decision.decision === "Needs more evidence").length,
       "Examples do not meet": evs.filter(x => x.decision && x.decision.decision === "Does not meet").length,
-      Flags: r.flags.join("; "), "Cross-role score": r.crossScore, "Submission ID": p.submissionId, "Submitted at (UTC)": p.submittedAt
+      Flags: r.flags.join("; "), "Cross-role score": r.crossScore, "Submission ID": p.submissionId, "Submitted at (UTC)": p.submittedAt,
+      "Disqualified because": r.disqualified ? r.disqualified.reasons.join(" ") : "",
+      "Answer checks": r.checks.map(c => c.detail).join("\n"),
+      // Copies between people, for the survey's result page (it sees one check-in at a time).
+      Checks: JSON.stringify({ copied: (copies.get(p.submissionId) || {}).copied || [], copiedBy: (copies.get(p.submissionId) || {}).copiedBy || [] })
     };
     r.conf.per.forEach(x => { row[`L${x.level} (needs ${x.needed} of ${x.total})`] = x.count; });
     return row;
   });
   const lvCols = LEVELS.map(L => { const x = results[0] && results[0].r.conf.per[L - 1]; return `L${L} (needs ${x ? x.needed : "?"} of ${x ? x.total : "?"})`; });
   sheet(wb, "Individuals", ["Employee ID", "Name", "Email", "Team role", "Role", "Department", "Project team", "BU", "Director", "Manager", "Tech lead",
-    "Confirmed level", "Level name", "Score", "Level from answers", ...lvCols, "Next level", "Next level: you have", "Next level: complete at least", "Next level: from", "Closest",
-    "Examples meet", "Examples need more", "Examples do not meet", "Flags", "Cross-role score", "Submission ID", "Submitted at (UTC)"], indiv,
-    { widths: { Name: 24, Email: 30, "Team role": 22, Role: 22, "Next level: you have": 40, "Next level: from": 50 }, pct: ["Cross-role score"] });
+    "Result", "Confirmed level", "Level name", "Score", "Level from answers", ...lvCols, "Next level", "Next level: you have", "Next level: complete at least", "Next level: from", "Closest",
+    "Examples meet", "Examples need more", "Examples do not meet", "Flags", "Cross-role score", "Submission ID", "Submitted at (UTC)",
+    "Disqualified because", "Answer checks", "Checks"], indiv,
+    { widths: { Name: 24, Email: 30, "Team role": 22, Role: 22, "Next level: you have": 40, "Next level: from": 50, "Disqualified because": 60, "Answer checks": 80 },
+      pct: ["Cross-role score"], wrap: ["Disqualified because", "Answer checks"] });
 
   // Next steps (one row per missing practice at the next level)
   sheet(wb, "Next steps", ["Employee ID", "Name", "Role", "Next level", "Practice", "Status", "What would make it count"],
@@ -261,6 +281,12 @@ async function main() {
     const row = { "Employee ID": p.empId, Name: p.name, Role: p.role, "Question ID": x.id, Level: x.level, Practice: x.useCase, Answer: x.answer,
       Decision: x.decision ? x.decision.decision : "Not assessed", "Lower-level use": j.qualityRejected ? "" : j.lowerLevel ? "Yes" : "",
       Reason: j.reason || "", "To improve": j.improve || "", Example: x.evidence ? x.evidence.example : "",
+      "Answer check": [
+        x.sameTextAs.length ? `Same text as ${x.sameTextAs.join(", ")}${x.decision && x.decision.sameTextCounted ? ` (counted for ${x.decision.sameTextCounted} only)` : ""}` : "",
+        x.copiedFrom ? `Copied from ${x.copiedFrom.name} (${x.copiedFrom.empId}), ${x.copiedFrom.questionId}` : "",
+        x.copiedBy.length ? `Later given by ${x.copiedBy.map(b => `${b.name} (${b.empId}), ${b.questionId}`).join("; ")}` : "",
+        x.decision && x.decision.offTopic ? `Not about the question: ${j.relevanceNote || ""}` : "",
+        x.aiWritten ? `Possibly AI-written: ${x.aiWritten}` : ""].filter(Boolean).join("\n"),
       "Follow-up answer": x.evidence ? x.evidence.followupA : "",
       // Only in the results workbook's "Assessment evidence" tab (same layout as the automatic job),
       // so the survey's result link can rebuild the report from it.
@@ -271,9 +297,9 @@ async function main() {
     return row;
   }));
   sheet(wb, "Evidence", ["Employee ID", "Name", "Role", "Question ID", "Level", "Practice", "Answer", "Decision", "Check 1", "Check 2", "Check 3", "Check 4", "Extra for E",
-    "Lower-level use", "Reason", "To improve", "Example", "Follow-up answer"], evRows,
-    { widths: { Name: 22, Practice: 28, "Check 1": 36, "Check 2": 36, "Check 3": 36, "Check 4": 36, "Extra for E": 30, Reason: 50, "To improve": 50, Example: 70, "Follow-up answer": 40 },
-      wrap: ["Check 1", "Check 2", "Check 3", "Check 4", "Extra for E", "Reason", "To improve", "Example", "Follow-up answer"] });
+    "Lower-level use", "Answer check", "Reason", "To improve", "Example", "Follow-up answer"], evRows,
+    { widths: { Name: 22, Practice: 28, "Answer check": 44, "Check 1": 36, "Check 2": 36, "Check 3": 36, "Check 4": 36, "Extra for E": 30, Reason: 50, "To improve": 50, Example: 70, "Follow-up answer": 40 },
+      wrap: ["Answer check", "Check 1", "Check 2", "Check 3", "Check 4", "Extra for E", "Reason", "To improve", "Example", "Follow-up answer"] });
 
   // Practices (long form, for dashboards)
   sheet(wb, "Practices", ["Employee ID", "Name", "Role", "Question ID", "Level", "Practice", "Answer", "Answer text", "Counts (answers)", "Counts (confirmed)"],
@@ -298,7 +324,7 @@ async function main() {
   const groupRows = [];
   for (const [type, fn] of groupDefs) {
     const map = new Map();
-    results.forEach(x => fn(x).filter(Boolean).forEach(k => { if (!map.has(k)) map.set(k, []); map.get(k).push(x); }));
+    counted.forEach(x => fn(x).filter(Boolean).forEach(k => { if (!map.has(k)) map.set(k, []); map.get(k).push(x); }));
     for (const [k, members] of [...map].sort((a, b) => String(a[0]).localeCompare(String(b[0])))) {
       const s = groupStats(members, (orgSizes[type] || {})[k] || 0);
       const row = { "Group type": type, Group: k, People: s.people, "Group size": s.size, Coverage: s.coverage, "Group level": s.groupLevel,
@@ -314,7 +340,7 @@ async function main() {
 
   // Gap map: share of people for whom each practice counts
   const gap = new Map();
-  results.forEach(({ r }) => r.practices.forEach(x => {
+  counted.forEach(({ r }) => r.practices.forEach(x => {
     const k = x.id; if (!gap.has(k)) gap.set(k, { "Question ID": x.id, Level: x.level, Practice: x.useCase, Role: x.id.startsWith("CR-") ? "All roles" : bank.questionnaires[x.id.split("-")[0]] ? bank.questionnaires[x.id.split("-")[0]].name : "", n: 0, a: 0, c: 0 });
     const g = gap.get(k); g.n++; g.a += x.claimed ? 1 : 0; g.c += x.confirmed ? 1 : 0;
   }));
@@ -326,6 +352,11 @@ async function main() {
   sheet(wb, "Flags", ["Employee ID", "Name", "Role", "Flags", "Confirmed level", "Level from answers"],
     results.filter(x => x.r.flags.length).map(({ p, r }) => ({ "Employee ID": p.empId, Name: p.name, Role: p.role, Flags: r.flags.join("; "), "Confirmed level": r.conf.level, "Level from answers": r.self.level })),
     { widths: { Name: 24, Flags: 40 } });
+  // Answer checks: one row per check, for the surveyor and reviewers (RUBRIC.md Part C).
+  sheet(wb, "Answer checks", ["Employee ID", "Name", "Role", "Result", "Check", "Questions", "Detail", "Disqualified because", "Submission ID"],
+    results.flatMap(({ p, r }) => r.checks.map(c => ({ "Employee ID": p.empId, Name: p.name, Role: p.role, Result: r.disqualified ? "Disqualified" : "Assessed",
+      Check: c.type, Questions: c.questions.join(", "), Detail: c.detail, "Disqualified because": r.disqualified ? r.disqualified.reasons.join(" ") : "", "Submission ID": p.submissionId }))),
+    { widths: { Name: 24, Check: 22, Questions: 30, Detail: 70, "Disqualified because": 60 }, wrap: ["Detail", "Disqualified because"] });
   sheet(wb, "Left out", ["Name", "Reason"], [...skipped.map(s => ({ Name: s.name, Reason: s.reason })), ...notInOrg.map(p => ({ Name: p.name, Reason: `Assessed, but employee ID ${p.empId} is not in the org file (no team, BU or manager)` }))], { widths: { Name: 30, Reason: 70 } });
   // Trend sheets (only when an earlier cycle exists)
   if (prev) {
@@ -338,7 +369,7 @@ async function main() {
     const tRows = [];
     for (const [type, fn] of groupDefs) {
       const now = new Map(), then = new Map();
-      results.forEach(x => fn(x).filter(Boolean).forEach(k => { if (!now.has(k)) now.set(k, []); now.get(k).push(x); }));
+      counted.forEach(x => fn(x).filter(Boolean).forEach(k => { if (!now.has(k)) now.set(k, []); now.get(k).push(x); }));
       before.forEach(x => fn(x).filter(Boolean).forEach(k => { if (!then.has(k)) then.set(k, []); then.get(k).push(x); }));
       for (const k of [...new Set([...now.keys(), ...then.keys()])].sort()) {
         const a = then.has(k) ? groupStats(then.get(k), 0) : null, b = now.has(k) ? groupStats(now.get(k), 0) : null;
@@ -363,6 +394,7 @@ async function main() {
    "A level is reached when at least half of its practices count: 1 of 2, 2 of 3, 3 of 6, 2 of 4. A person's level is the highest level reached without skipping a step.",
    "At Levels 5–7 a practice counts for the confirmed level only when its example meets all 4 checks for its level. 3 of 4 = Needs more evidence (not counted).",
    "Score = level + share of the next level's practices already in place.",
+   "Answer checks: the same text for several questions counts once at most; an example copied from another person, or not about its question, does not count; 'possibly AI-written' is a flag only. Disqualified (take the check-in again, left out of all figures): one text for 3+ questions, any copied example, or 3+ examples not about their question.",
    "Group level = the level at least half the group has reached (median). Shown only with at least 5 people and, when group sizes are known, 60% coverage."]
     .forEach((s, i) => { const r = method.addRow([s]); if (i === 0) r.font = { bold: true }; r.alignment = { wrapText: true }; });
 
@@ -394,8 +426,8 @@ async function main() {
     if (p.email) fs.writeFileSync(path.join(out, "eml", base + ".eml"), await buildEml({ to: p.email, cc: emailCfg.cc, subject: mail.subject, html: mail.html, text: mail.text, attachment: pdf ? path.join(out, pdf) : null }));
     const nl = r.nextLevel;
     mm.push({
-      Email: p.email, Name: p.name, Subject: mail.subject, Level: `Level ${r.conf.level} – ${levelName(r.conf.level)}`, Score: r.conf.score,
-      "Next step": nl ? `To reach Level ${nl.level} – ${nl.name}, complete at least ${nl.stillNeeded} of: ${nl.missing.map(x => x.useCase).join("; ")}.` : "You have reached the top level.",
+      Email: p.email, Name: p.name, Subject: mail.subject, Level: r.disqualified ? "Disqualified" : `Level ${r.conf.level} – ${levelName(r.conf.level)}`, Score: r.disqualified ? "" : r.conf.score,
+      "Next step": r.disqualified ? "Take the check-in again: " + r.disqualified.reasons.join(" ") : nl ? `To reach Level ${nl.level} – ${nl.name}, complete at least ${nl.stillNeeded} of: ${nl.missing.map(x => x.useCase).join("; ")}.` : "You have reached the top level.",
       "Body file": `emails/${base}.html`, Attachment: pdf, "Report file": `individual/${base}.html`
     });
   }
@@ -434,7 +466,7 @@ async function main() {
   fs.writeFileSync(path.join(out, "Send list.csv"), "﻿" + [["Email", "Name", "Subject", "Body file", "Attachment", "From mailbox", "Cc"].map(csv).join(","),
     ...mm.map(m => [m.Email, m.Name, m.Subject, m["Body file"], m.Attachment, emailCfg.fromMailbox || "", emailCfg.cc || ""].map(csv).join(","))].join("\r\n") + "\r\n");
 
-  console.log(`People assessed: ${results.length} (left out ${skipped.length})`);
+  console.log(`People assessed: ${results.length} (left out ${skipped.length}; disqualified ${disq.length}${disq.length ? ": " + disq.map(x => x.p.empId).join(", ") : ""})`);
   console.log(`Levels: ${[0, ...LEVELS].map((L, i) => `L${L} ${orgStats.spread[i]}`).join(" · ")}`);
   console.log(`Examples: Meets ${dec("Meets")}, Needs more evidence ${dec("Needs more evidence")}, Does not meet ${dec("Does not meet")}, Not assessed ${dec("Not assessed")}`);
   if (org) console.log(`Not in org file: ${notInOrg.length}`);
@@ -445,7 +477,7 @@ async function main() {
   console.log(`Wrote: ${mm.filter(m => m.Attachment).length} PDFs in ${path.join(out, "pdf")}, ${mm.length} emails in ${path.join(out, "eml")} (open in Outlook to send), and Send list.csv`);
   if (prev) console.log(`Trend vs ${prev.cycle}: up ${trends.filter(t => t.status === "Up").length}, same ${trends.filter(t => t.status === "Same").length}, down ${trends.filter(t => t.status === "Down").length}, new ${trends.filter(t => t.status === "New").length}, not in this cycle ${trends.filter(t => t.status === "Not in this cycle").length}${rulesNote ? ". " + rulesNote : ""}`);
   else console.log("Trend: no earlier cycle in history yet; this run becomes the baseline.");
-  if (!o["no-save"]) console.log(`Saved this cycle for future trends: ${history.save(histDir, history.snapshot(cycle, results))}`);
+  if (!o["no-save"]) console.log(`Saved this cycle for future trends: ${history.save(histDir, history.snapshot(cycle, counted))}`);
 }
 
 main().catch(e => { console.error(e.stack || e.message); process.exit(1); });

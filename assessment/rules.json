@@ -1,6 +1,6 @@
 {
   "_about": "Scoring thresholds for the AI adoption assessment. RUBRIC.md explains each rule in plain words; keep the two in step. Raise 'version' whenever a rule, threshold or checklist changes, so trend reports can tell rule changes from real change.",
-  "version": "1.0",
+  "version": "1.1",
 
   "practiceCountsAt": { "1": "C", "2": "C", "3": "D", "4": "D", "5": "D", "6": "D", "7": "D" },
   "levelReachedWhen": "at least half of the level's practices count (rounded up: 1 of 2, 2 of 3, 2 of 4, 3 of 6)",
@@ -31,6 +31,13 @@
   "groups": {
     "minPeopleForGroupLevel": 5,
     "minCoverageForGroupLevel": 0.6
+  },
+
+  "_answerChecks": "Checks that an answer is the person's own and about the question (RUBRIC.md Part C). Two texts are 'the same' when at least similarAt of the shorter one's word triples also appear in the other (only texts of at least minWordsToCompare words are compared). Disqualified: the report says so and the person must take the check-in again.",
+  "answerChecks": {
+    "similarAt": 0.8,
+    "minWordsToCompare": 12,
+    "disqualifyWhen": { "sameTextForQuestions": 3, "copiedFromAnotherPerson": 1, "offTopicExamples": 3 }
   },
 
   "flags": {

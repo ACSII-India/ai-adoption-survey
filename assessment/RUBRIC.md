@@ -79,7 +79,7 @@ Set `lowerLevel` to **true** when the example describes something clearly below 
 | --- | --- |
 | All four must-haves true, and `lowerLevel` false | **Meets** |
 | Exactly one must-have false, and `lowerLevel` false | **Needs more evidence** |
-| Two or more false, or `lowerLevel` true | **Does not meet** |
+| Two or more false, or `lowerLevel` true, or `relevant` false (B6) | **Does not meet** |
 
 The E-only criterion does not change the decision. It shows whether the evidence supports E or only D.
 
@@ -99,14 +99,39 @@ These settle the cases where two careful judges could differ.
 6. **A named tool on its own is never enough** for `AGENTIC`; the text must say what the AI did with it.
 7. **Pick the stricter reading when the text is ambiguous**, and say what was unclear in `reason` and `improve`. The person can always reply with more detail.
 
+### B6. Is the answer about the question, and the person's own? (every item, rules 1.1)
+
+Three more fields on every judgement:
+
+- **`relevant`** (true or false): does the example describe **the practice this question asks about** (`useCase`, `question`, `whatGoodLooksLike`)? A real piece of work about a different practice is `false`: for "Coaching on AI development", a list of the person's own development steps is not coaching; for "Custom commands and hooks", an MCP connection to Jira with no command or hook is not it. When the text covers several things, it is `true` only if the part about this practice is specific. `relevant: false` makes the example **Does not meet** whatever the other checks say. Judge relevance on its own: do not mark it `false` just because checks are missing.
+- **`relevanceNote`**: when `relevant` is false, one sentence for the surveyor saying what the example is about instead ("Lists the person's own ticket workflow; no coaching of colleagues."). Empty when true.
+- **`aiWritten`**: `{ "likely": true|false, "signs": "..." }`. `likely: true` only with clear signs that the text was generated rather than written from experience: polished generic wording with no detail only the person would know (no names, numbers, systems or dates from their work), marketing tone ("seamlessly", "leveraging", "robust", "empowering"), a textbook structure that restates the question, or the same polished template across all of the person's examples. Typing errors, informal grammar and specific details are signs of a person. In `signs`, say what you saw in under 20 words. **This is a flag for the surveyor only: it never changes the decision**, because it cannot be proven from the text.
+
+When `sameTextAlsoUsedFor` lists other questions, the person gave the same text for those questions too. Judge relevance strictly for each question: one text rarely describes several different practices. The script counts a repeated text for one question at most (Part C).
+
 ## Part C. Automatic checks (scripts)
 
 **Quality filter.** Before Claude sees it, an example is marked **Does not meet** automatically when the example and follow-up together have fewer than 12 real words, or more than 40% of the words are random characters. These are listed for the surveyor to check.
 
+**Answer checks** (rules 1.1). Two example texts are "the same" when at least 80% of the shorter one's three-word sequences also appear in the other (texts under 12 words are not compared). This catches a pasted text with a few words changed.
+- **Same text for several questions:** the same text counts for **one** of those questions at most (the first in question order where it Meets); for the others it is Does not meet.
+- **Copied from another person:** an example that is the same as one in an earlier check-in by someone else is Does not meet. The earlier check-in is flagged as "Copied by another person" for the surveyor, without any penalty.
+- **Not about the question:** `relevant` false (B6), Does not meet.
+- **Possibly AI-written:** `aiWritten.likely` (B6). Flag only, never changes a decision.
+
+**Disqualified.** The person's answers cannot be relied on, and their report says **Disqualified: please take the check-in again**, with the reasons, instead of a level, when any of these is true:
+- the same text was given for **3 or more** questions;
+- **1 or more** examples are copied from another person's check-in;
+- **3 or more** examples are not about their question.
+
+A disqualified person is left out of the group figures and the history. The surveyor then approves a new check-in for them on the admin page. The thresholds are in `rules.json` (`answerChecks`).
+
 **Flags** for the reviewer (they do not change the level):
 - **Same answer everywhere:** 90% or more of the answers are the same letter.
 - **Ladder jump:** 2 or more Level 5 to 7 answers at D or E while Level 3 is not reached.
-- **Reused example:** the same example text is given for more than one question.
+- The answer checks above, by name.
+
+All flags and answer checks, with the questions and (for copies) the other person, are on the **Answer checks** sheet of the assessment workbook, in the Assessment tab's `Answer checks` column, and on the admin page (surveyor and reviewers). They are never shown to the person, apart from the disqualification reasons, which do not name anyone else.
 
 ## Part D. Groups (project teams, departments, roles, BUs, organization)
 

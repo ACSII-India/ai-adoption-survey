@@ -17,7 +17,7 @@ The sample covers all 24 team roles and all 6 role questionnaires. `TEST - QA En
 | SMP007 | Data Engineer 1 | Data Engineer | 6 Multiplier | 6 | 6 | 6 / 0 / 0 |  | 4 proven Level 5, 2 proven Level 6; E answer without a team standard |
 | SMP008 | Enterprise Architect 1 | Enterprise Architect | 7 Transformer | 7 | 7 | 7 / 0 / 2 |  | Level 7 proven twice; two lower examples miss points; one 10-word example rejected by the quality filter |
 | SMP009 | Product Engineer 1 | Product Engineer | 4 Proficient | 4 | 4 | 0 / 0 / 2 |  | Placeholder text rejected by the quality filter |
-| SMP010 | Solution Architect 1 | Solution Architect | 4 Proficient | 4 | 7 | 0 / 0 / 13 | Same answer everywhere; Reused example | Same vague sentence for 13 questions: claims Level 7, confirmed Level 4; flags |
+| SMP010 | Solution Architect 1 | Solution Architect | 4 Proficient | 4 | 7 | 0 / 0 / 13 | Same answer everywhere; Disqualified; Same text for several questions | Same vague sentence for 13 questions: claims Level 7, would be Level 4; since rules 1.1 **Disqualified** (one text for 3+ questions), report says take the check-in again, left out of group figures |
 | SMP011 | Data Engineer 2 | Data Engineer | 2 Exploring | 2.2 | 2 | 4 / 0 / 0 | Ladder jump | Proven Level 5 but Level 3 not reached: ladder jump flag |
 | SMP012 | Central Function Associate 1 | Central Function (CF) | 3 Practicing | 3.2 | 3 | 0 / 0 / 0 |  | Central Function on the Delivery/Project Manager questions |
 | SMP014 | QA Lead 1 | QA Lead | 5 Advanced | 5 | 5 | 3 / 2 / 0 |  | Level 6 prompt pack missing "who uses it" |

@@ -336,10 +336,15 @@ async function reportFromWorkbook(id) {
       question: (qs.find(q => q.id === t(e["Question ID"])) || {}).text, answer: t(e.Answer), example: t(e.Example), followupQ: t(e["Follow-up question"]), followupA: t(e["Follow-up answer"]) })) };
   const judgements = {};
   for (const a of await store.listAssessmentEvidence(id)) { try { judgements[`${empId}|${t(a["Question ID"])}`] = JSON.parse(t(a.Judgement)); } catch (_) {} }
-  const ar = assess.score(person, judgements);
+  // Copies between people were found by the assessment job, which saw every
+  // check-in; they are kept in the Assessment tab's "Checks" column.
+  let copyChecks = {};
+  try { const a = (await store.listAssessments()).find(x => t(x["Submission ID"]) === id); if (a && t(a.Checks)) copyChecks = JSON.parse(t(a.Checks)); } catch (_) {}
+  const ar = assess.score(person, judgements, copyChecks);
   const claimed = ar.practices.filter(p => p.needsProof && p.claimed);
   if (claimed.some(p => !judgements[`${empId}|${p.id}`])) return { status: "pending" };
   const nl = ar.nextLevel;
+  if (ar.disqualified) return { status: "ready", html: renderIndividual(person, ar, { cycle: person.cycle, contact: false }), summary: { disqualified: true, reasons: ar.disqualified.reasons } };
   const summary = { level: ar.conf.level, levelName: assess.rules.levelNames[ar.conf.level], score: ar.conf.score,
     next: nl ? { level: nl.level, name: nl.name, have: nl.have.map(p => p.useCase), stillNeeded: nl.stillNeeded, from: nl.missing.map(p => p.useCase) } : null };
   return { status: "ready", html: renderIndividual(person, ar, { cycle: person.cycle, contact: false }), summary };
@@ -473,15 +478,25 @@ function exactScore(a) {
 
 app.get("/admin/api/data", auth.requireReviewer, async (req, res) => {
   try {
-    const [responses, evidence, assessments] = await Promise.all([store.listResponses(), store.listEvidence(), store.listAssessments()]);
+    const [responses, evidence, assessments, assessed] = await Promise.all([store.listResponses(), store.listEvidence(), store.listAssessments(), store.listAssessmentEvidence()]);
     const strip = r => { const o = Object.assign({}, r); delete o._index; return o; };
     // The confirmed result from the assessment job ("Assessment" tab), by
     // Submission ID. Kept apart from the response rows so the Excel-sheet view
     // still shows exactly the Responses columns.
     const confirmed = {};
-    for (const a of assessments) if (a["Submission ID"] && a["Confirmed level"] !== "" && a["Confirmed level"] != null)
-      confirmed[a["Submission ID"]] = { level: a["Confirmed level"], name: a["Level name"], score: exactScore(a) };
-    res.json({ responses: responses.map(strip), evidence: evidence.map(strip), confirmed });
+    for (const a of assessments) {
+      if (!a["Submission ID"]) continue;
+      const checks = { flags: a.Flags || "", answerChecks: a["Answer checks"] || "" };
+      if (a.Result === "Disqualified") confirmed[a["Submission ID"]] = { disqualified: true, reasons: a["Disqualified because"] || "", ...checks };
+      else if (a["Confirmed level"] !== "" && a["Confirmed level"] != null)
+        confirmed[a["Submission ID"]] = { level: a["Confirmed level"], name: a["Level name"], score: exactScore(a), ...checks };
+    }
+    // The assessment's decision on each example (by Submission ID and question),
+    // shown instead of the instant check made while the person typed.
+    const decisions = {};
+    for (const e of assessed) if (e["Submission ID"] && e["Question ID"])
+      decisions[`${e["Submission ID"]}|${e["Question ID"]}`] = { decision: e.Decision || "", reason: e.Reason || "", check: e["Answer check"] || "" };
+    res.json({ responses: responses.map(strip), evidence: evidence.map(strip), confirmed, decisions });
   } catch (e) {
     console.error("load failed:", e.message);
     fail(res, 502, "load_failed", "The workbook could not be read. Check that the Excel file still exists and the app still has access.");

@@ -35,12 +35,22 @@ const names = (items, conj = "or") => {
 };
 const missingNames = (p) => (p.decision ? p.decision.missing : []).map(c => CRITERIA_LABELS[c].toLowerCase().replace(/\bai\b/g, "AI"));
 
+// Answer checks (RUBRIC.md Part C) that stop an example counting, in the person's words.
+function checkText(p) {
+  const d = p.decision || {};
+  if (d.copied) return "This example is the same as one in another person's check-in. Examples must describe your own work.";
+  if (d.offTopic) return "This example is not about this practice.";
+  if (d.sameTextCounted) return `You gave the same text for another question, where it already counts. Each practice needs its own example.`;
+  return "";
+}
+
 function statusShort(p) {
   if (p.confirmed) return `<span style="color:${C.ok}">In place</span> · ${esc(p.needsProof ? "example shows it" : p.answerText)}`;
   if (p.claimed && p.needsProof) {
     const d = p.decision ? p.decision.decision : "Not assessed";
     if (d === "Not assessed") return `Answered ${p.answer}; example not assessed yet`;
     if (p.judgement && p.judgement.qualityRejected) return `Answered ${p.answer}; example too short or unclear`;
+    if (checkText(p)) return `Answered ${p.answer}; ${esc(checkText(p).replace(/^This example is/, "example is").replace(/^You gave/, "you gave"))}`;
     return `Answered ${p.answer}; example missing: ${esc(missingNames(p).join(", "))}`;
   }
   return `Now: ${esc(p.answerText)}`;
@@ -55,7 +65,37 @@ function fixShort(p) {
   return `Reach “${esc(p.barText)}”${p.needsProof ? ", with an example" : ""}`;
 }
 
+// Disqualified (RUBRIC.md Part C): no level; the person takes the check-in again.
+function renderDisqualified(person, result, { cycle, contact }) {
+  const reasons = result.disqualified.reasons;
+  const affected = result.practices.filter(p => p.needsProof && p.claimed && (checkText(p) || p.sameTextAs.length));
+  const rows = affected.map(p => `<tr>${cell(`<b>${esc(p.useCase)}</b> <span style="color:${C.muted}">L${p.level}</span>`, "width:34%")}${cell(esc(checkText(p) || "You gave the same text for other questions."))}</tr>`).join("");
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI adoption check-in result – ${esc(person.name)}</title>
+<style>@page{size:A4;margin:10mm 11mm}@media print{body{zoom:.82}}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style></head>
+<body style="margin:0;background:#ffffff;color:${C.ink};font-family:Segoe UI,Arial,sans-serif">
+<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;max-width:760px;margin:0 auto;border-collapse:collapse"><tr><td style="padding:16px 14px">
+<div style="font-size:12px;color:${C.muted}">AI adoption check-in · ${esc(cycle || person.cycle)}</div>
+<div style="font-size:18px;font-weight:700;margin:2px 0 1px">${esc(person.name)}</div>
+<div style="font-size:12.5px;color:${C.muted};margin-bottom:10px">${[person.teamRole, person.department].filter(Boolean).map(esc).join(" · ")}</div>
+<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;background:#fdecea;border-left:5px solid ${C.no}"><tr><td style="padding:12px 14px">
+  <div style="font-size:11px;color:${C.no};text-transform:uppercase;letter-spacing:.05em;font-weight:700">Result</div>
+  <div style="font-size:22px;font-weight:700;color:${C.no};margin:1px 0">Disqualified – please take the check-in again</div>
+  <div style="font-size:13px">This check-in has no level, because its examples cannot be relied on:</div>
+  <ul style="font-size:13px;margin:6px 0 0 18px;padding:0">${reasons.map(r => `<li style="margin:2px 0">${esc(r)}</li>`).join("")}</ul>
+</td></tr></table>
+${h2("What to do")}
+<div style="font-size:13px;line-height:1.5">The survey team will open a new check-in for you. When you take it again:
+<ul style="margin:4px 0 0 18px;padding:0"><li>give a <b>separate example for each question</b>, about the practice that question asks about;</li>
+<li>describe <b>your own work</b>: what you did, which AI tool, how you checked the output, and how often you do it;</li>
+<li>if you do not do a practice yet, answer A, B or C for it instead of D or E: that is fine and does not need an example.</li></ul></div>
+${rows ? h2("Examples affected") + tbl(rows) : ""}
+<div style="font-size:11.5px;color:${C.muted};margin-top:14px;border-top:1px solid ${C.rule};padding-top:8px">Same rules for everyone: each Level 5–7 example must be about its question and describe the person's own work.${contact ? " If you think this is a mistake, tell the survey team and we will review it." : ""}</div>
+</td></tr></table></body></html>`;
+}
+
 function renderIndividual(person, result, { cycle, contact, trend }) {
+  if (result.disqualified) return renderDisqualified(person, result, { cycle, contact });
   const { conf, self, nextLevel, aboveNext, practices } = result;
   const lv = conf.level, name = rules.levelNames[lv];
 
@@ -126,6 +166,7 @@ function renderIndividual(person, result, { cycle, contact, trend }) {
       const improve = j.improve && j.improve === lastImprove ? "Same advice as above." : (j.improve || "");
       if (j.improve) lastImprove = j.improve;
       const text = d === "Meets" ? esc(j.reason || "")
+        : checkText(p) ? `<b>${esc(checkText(p))}</b>${p.decision.offTopic && improve ? " " + esc(improve) : ""}`
         : j.qualityRejected ? "Too short or unclear to assess. Describe a real piece of work in a few sentences."
         : `${missingNames(p).length ? `<b>Missing:</b> ${esc(missingNames(p).join(", "))}. ` : ""}${esc(improve)}`;
       return `<tr>${cell(`<b>${esc(p.useCase)}</b> <span style="color:${C.muted}">L${p.level}</span>`, "width:30%")}${cell(icon, "width:15%;white-space:nowrap")}${cell(text)}</tr>`;
@@ -152,6 +193,17 @@ ${top}${ladder}${next}${examples}${how}
 // Email body that goes with the PDF: the result, the main next step, one
 // example to strengthen, and a pointer to the attachment. Returns { subject, html, text }.
 function renderEmail(person, result, { cycle, trend, email }) {
+  if (result.disqualified) {
+    const first = String(person.name).split(/\s+/)[0] || person.name;
+    const sig = [email.closing || "Regards,", email.senderName, ...(email.signatureLines || [])].filter(Boolean);
+    const lines = [`Hello ${first},`, "Thank you for completing the AI adoption check-in.",
+      "Your check-in has been disqualified, so it has no level. Please take the check-in again:", ...result.disqualified.reasons.map(r => "- " + r),
+      "When you take it again, give a separate example for each question, about your own work. The attached report explains what to change. The survey team will open a new check-in for you.",
+      sig.join("\n")];
+    return { subject: (email.subject || "Your AI adoption check-in result – {cycle}").replace("{cycle}", cycle),
+      html: `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.45;color:#1b1f24">${lines.map(l => `<p style="margin:0 0 12px">${esc(l).replace(/\n/g, "<br>")}</p>`).join("\n")}</div>`,
+      text: lines.join("\n\n") };
+  }
   const { conf, nextLevel, practices } = result;
   const lv = conf.level, name = rules.levelNames[lv];
   const P = s => `<p style="margin:0 0 12px">${s}</p>`;

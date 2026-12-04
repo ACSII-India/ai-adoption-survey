@@ -318,13 +318,15 @@ class LocalFileStore {
     return this.rows(ws, headers);
   }
 
-  // Rows of the "Assessment evidence" tab for one submission (judgements included).
+  // Rows of the "Assessment evidence" tab for one submission, or all of them
+  // when no ID is given (judgements included).
   async listAssessmentEvidence(submissionId) {
     const wb = await this.load();
     const ws = wb.getWorksheet("Assessment evidence");
     if (!ws) return [];
     const headers = (ws.getRow(1).values || []).slice(1).map(v => String(this.clean(v)));
-    return this.rows(ws, headers).filter(r => r["Submission ID"] === submissionId);
+    const rows = this.rows(ws, headers);
+    return submissionId === undefined ? rows : rows.filter(r => r["Submission ID"] === submissionId);
   }
 
   // Assessment results from the assessment job, saved in this same workbook as

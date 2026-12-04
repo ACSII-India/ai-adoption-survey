@@ -135,6 +135,56 @@ function qualityCheck(ev) {
   return { ok: true };
 }
 
+// ---------- Part C: answer checks (same text, copied, off-topic) ----------
+// Two texts are "the same" when at least rules.answerChecks.similarAt of the
+// shorter one's word triples also appear in the other. That catches a pasted
+// text with a word or two changed, and a short text pasted inside a longer one.
+const AC = rules.answerChecks || { similarAt: 0.8, minWordsToCompare: 12, disqualifyWhen: {} };
+function fingerprint(text) {
+  const w = String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
+  const set = new Set();
+  for (let i = 0; i + 2 < w.length; i++) set.add(`${w[i]} ${w[i + 1]} ${w[i + 2]}`);
+  return { n: w.length, set };
+}
+function sameText(a, b) {
+  if (a.n < AC.minWordsToCompare || b.n < AC.minWordsToCompare) return false;
+  const [small, large] = a.set.size <= b.set.size ? [a.set, b.set] : [b.set, a.set];
+  if (!small.size) return false;
+  let k = 0; for (const t of small) if (large.has(t)) k++;
+  return k / small.size >= AC.similarAt;
+}
+
+// Groups of a person's questions (2 or more) whose examples are the same text,
+// each group in question order.
+function sameTextGroups(person) {
+  const order = new Map(person.questions.map((q, i) => [q.id, i]));
+  const ev = person.evidence.filter(e => e.example).slice().sort((a, b) => order.get(a.questionId) - order.get(b.questionId));
+  const fp = ev.map(e => fingerprint(e.example));
+  const parent = ev.map((_, i) => i), find = i => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let i = 0; i < ev.length; i++) for (let j = i + 1; j < ev.length; j++) if (sameText(fp[i], fp[j])) parent[find(j)] = find(i);
+  const groups = new Map();
+  ev.forEach((e, i) => { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(e.questionId); });
+  return [...groups.values()].filter(g => g.length > 1);
+}
+
+// Examples that match another person's example. The later check-in is the
+// copy ("copied"); the earlier one is only told about it ("copiedBy").
+// Returns Map submissionId -> { copied: [...], copiedBy: [...] }.
+function copiedExamples(people) {
+  const all = [];
+  for (const p of people) for (const e of p.evidence) if (e.example) all.push({ p, e, fp: fingerprint(e.example) });
+  const out = new Map(people.map(p => [p.submissionId, { copied: [], copiedBy: [] }]));
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+    const a = all[i], b = all[j];
+    if (a.p.empId === b.p.empId || !sameText(a.fp, b.fp)) continue;
+    const [first, later] = String(a.p.submittedAt) <= String(b.p.submittedAt) ? [a, b] : [b, a];
+    const who = x => ({ name: x.p.name, empId: x.p.empId, submissionId: x.p.submissionId, questionId: x.e.questionId });
+    out.get(later.p.submissionId).copied.push({ questionId: later.e.questionId, from: who(first) });
+    out.get(first.p.submissionId).copiedBy.push({ questionId: first.e.questionId, by: who(later) });
+  }
+  return out;
+}
+
 // ---------- Part B3: decision from criteria ----------
 function decide(level, judgement) {
   if (!judgement) return { decision: "Not assessed", missing: [], shown: [] };
@@ -144,13 +194,19 @@ function decide(level, judgement) {
   const missing = must.filter(c => !shown.includes(c));
   let decision = missing.length === 0 ? "Meets" : missing.length === 1 ? "Needs more evidence" : "Does not meet";
   if (judgement.lowerLevel === true) decision = "Does not meet";
-  return { decision, missing, shown };
+  // Not about the practice the question asks about (B6): never counts.
+  const offTopic = judgement.relevant === false;
+  if (offTopic) decision = "Does not meet";
+  return { decision, missing, shown, offTopic };
 }
 
 // ---------- Part A: scoring ----------
 const need = n => Math.ceil(n / 2);
 
-function score(person, judgements) {
+// opts.copied / opts.copiedBy: this person's entries from copiedExamples(),
+// which needs every check-in, so the caller works it out (report.js), or reads
+// it back from the Assessment tab (the survey's result page).
+function score(person, judgements, opts = {}) {
   const evByQ = Object.fromEntries(person.evidence.map(e => [e.questionId, e]));
   const practices = person.questions.map(q => {
     const a = person.answers[q.id];
@@ -160,13 +216,54 @@ function score(person, judgements) {
     const ev = evByQ[q.id];
     const j = ev ? judgements[ev.key] : null;
     const d = needsProof && claimed ? decide(q.level, j) : null;
-    const confirmed = claimed && (!needsProof || (d && d.decision === "Meets"));
     return {
       id: q.id, level: q.level, useCase: q.useCase, answer: a, answerText: a ? Scoring.scaleFor(bank, q.level)[LETTERS.indexOf(a)] : "Not answered",
-      barLetter, barText: Scoring.scaleFor(bank, q.level)[LETTERS.indexOf(barLetter)], claimed, confirmed, needsProof,
-      evidence: ev || null, judgement: j || null, decision: d
+      barLetter, barText: Scoring.scaleFor(bank, q.level)[LETTERS.indexOf(barLetter)], claimed, confirmed: false, needsProof,
+      evidence: ev || null, judgement: j || null, decision: d,
+      sameTextAs: [], copiedFrom: null, copiedBy: [], aiWritten: j && j.aiWritten && j.aiWritten.likely === true ? String(j.aiWritten.signs || "") : ""
     };
   });
+  const byQ = Object.fromEntries(practices.map(p => [p.id, p]));
+
+  // Answer checks (Part C). The same text for several questions counts for
+  // one of them at most; a copy of another person's example never counts.
+  const groups = sameTextGroups(person);
+  for (const g of groups) {
+    const ps = g.map(id => byQ[id]).filter(Boolean);
+    const keeper = ps.find(p => p.decision && p.decision.decision === "Meets");
+    for (const p of ps) {
+      p.sameTextAs = g.filter(id => id !== p.id);
+      if (p !== keeper && p.decision && p.decision.decision === "Meets") p.decision = { ...p.decision, decision: "Does not meet", sameTextCounted: keeper.id };
+    }
+  }
+  for (const c of opts.copied || []) {
+    const p = byQ[c.questionId]; if (!p) continue;
+    p.copiedFrom = c.from;
+    if (p.decision) p.decision = { ...p.decision, decision: "Does not meet", copied: true };
+  }
+  for (const c of opts.copiedBy || []) { const p = byQ[c.questionId]; if (p) p.copiedBy.push(c.by); }
+  practices.forEach(p => { p.confirmed = p.claimed && (!p.needsProof || (p.decision && p.decision.decision === "Meets")); });
+
+  // Disqualified: the answers cannot be relied on; the person takes the check-in again.
+  const dq = AC.disqualifyWhen || {};
+  const reasons = [];
+  const big = groups.filter(g => dq.sameTextForQuestions && g.length >= dq.sameTextForQuestions);
+  if (big.length) reasons.push(`The same text was given as the example for ${big.map(g => g.length).join(" and ")} different questions (${big.map(g => g.join(", ")).join("; ")}). Each question needs its own example.`);
+  const nCopied = practices.filter(p => p.copiedFrom).length;
+  if (dq.copiedFromAnotherPerson && nCopied >= dq.copiedFromAnotherPerson)
+    reasons.push(`${nCopied === 1 ? "One example is" : `${nCopied} examples are`} the same as an example in another person's check-in (${practices.filter(p => p.copiedFrom).map(p => p.id).join(", ")}). Examples must describe your own work.`);
+  const offTopic = practices.filter(p => p.decision && p.decision.offTopic);
+  if (dq.offTopicExamples && offTopic.length >= dq.offTopicExamples)
+    reasons.push(`${offTopic.length} examples are not about the practice their question asks about (${offTopic.map(p => p.id).join(", ")}).`);
+  const disqualified = reasons.length ? { reasons } : null;
+
+  // For the surveyor and reviewers (names included; never shown to the person).
+  const checks = [];
+  for (const g of groups) checks.push({ type: "Same text", questions: g, detail: `Same example text for ${g.length} questions: ${g.join(", ")}` });
+  for (const p of practices.filter(x => x.copiedFrom)) checks.push({ type: "Copied", questions: [p.id], detail: `${p.id} is the same as ${p.copiedFrom.name} (${p.copiedFrom.empId}), ${p.copiedFrom.questionId}, submitted earlier` });
+  for (const p of practices.filter(x => x.copiedBy.length)) checks.push({ type: "Copied by", questions: [p.id], detail: `${p.id} was later given by ${p.copiedBy.map(b => `${b.name} (${b.empId}), ${b.questionId}`).join("; ")}` });
+  for (const p of offTopic) checks.push({ type: "Not about the question", questions: [p.id], detail: `${p.id} ${p.useCase}: ${(p.judgement && p.judgement.relevanceNote) || "the example is about something else"}` });
+  for (const p of practices.filter(x => x.aiWritten)) checks.push({ type: "Possibly AI-written", questions: [p.id], detail: `${p.id}: ${p.aiWritten || "reads as generated text"}` });
 
   const ladder = mode => {
     const per = LEVELS.map(L => {
@@ -205,12 +302,16 @@ function score(person, judgements) {
   if (letters.length && top / letters.length >= rules.flags.sameAnswerShare) flags.push("Same answer everywhere");
   const highClaims = practices.filter(p => p.level >= 5 && p.claimed).length;
   if (highClaims >= rules.flags.ladderJumpMinHighClaims && !self.per[2].reached) flags.push("Ladder jump");
-  const texts = person.evidence.map(e => e.example.trim().toLowerCase()).filter(t => t.length > 0);
-  if (new Set(texts).size < texts.length) flags.push("Reused example");
+  if (disqualified) flags.push("Disqualified");
+  if (groups.length) flags.push("Same text for several questions");
+  if (nCopied) flags.push("Copied from another person");
+  if (practices.some(p => p.copiedBy.length)) flags.push("Copied by another person");
+  if (offTopic.length) flags.push("Example not about the question");
+  if (practices.some(p => p.aiWritten)) flags.push("Possibly AI-written");
   const crossTotal = practices.filter(p => p.id.startsWith("CR-")).length;
   const crossCount = practices.filter(p => p.id.startsWith("CR-") && p.confirmed).length;
 
-  return { practices, self, conf, nextLevel, aboveNext, flags, crossScore: crossTotal ? crossCount / crossTotal : 0 };
+  return { practices, self, conf, nextLevel, aboveNext, flags, disqualified, checks, crossScore: crossTotal ? crossCount / crossTotal : 0 };
 }
 
 // What would make a practice count, in plain words.
@@ -245,5 +346,5 @@ function median(nums) {
 
 module.exports = {
   bank, rules, LETTERS, LEVELS, CRITERIA_LABELS, CRITERIA_HINTS, ROOT,
-  loadResults, lookForLines, qualityCheck, decide, score, toCount, statusText, median
+  loadResults, lookForLines, qualityCheck, decide, score, toCount, statusText, median, sameTextGroups, copiedExamples
 };

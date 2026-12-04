@@ -13,7 +13,7 @@
 const fs = require("fs");
 const path = require("path");
 const Scoring = require("../src/scoring.js");
-const { bank, rules, LETTERS, CRITERIA_LABELS, loadResults, lookForLines, qualityCheck } = require("./lib.js");
+const { bank, rules, LETTERS, CRITERIA_LABELS, loadResults, lookForLines, qualityCheck, sameTextGroups } = require("./lib.js");
 
 function args() {
   const a = process.argv.slice(2), o = {};
@@ -57,6 +57,8 @@ async function main() {
 
   const toJudge = [], rejected = [];
   for (const p of people) {
+    const same = {};
+    for (const g of sameTextGroups(p)) for (const id of g) same[id] = g.filter(x => x !== id);
     for (const e of p.evidence) {
       // Only examples for answers that would count (D or E) can change a level.
       if (LETTERS.indexOf(e.answer) < LETTERS.indexOf(rules.practiceCountsAt[e.level])) continue;
@@ -71,7 +73,9 @@ async function main() {
         whatGoodLooksLike: lookFor[e.questionId] || "",
         criteria: Object.fromEntries(must.map(c => [c, `${CRITERIA_LABELS[c]}: ${CRITERIA_TEXT[c]}`])),
         extraForE: extra ? { [extra]: `${CRITERIA_LABELS[extra]}: ${CRITERIA_TEXT[extra]}` } : null,
-        example: e.example, followupQuestion: e.followupQ, followupAnswer: e.followupA, link: e.link
+        example: e.example, followupQuestion: e.followupQ, followupAnswer: e.followupA, link: e.link,
+        // The same text was given for these other questions too (RUBRIC.md B6).
+        sameTextAlsoUsedFor: same[e.questionId] || []
       });
     }
   }
@@ -80,7 +84,7 @@ async function main() {
   for (let i = 0; i < toJudge.length; i += size) {
     const name = `batch-${String(batches.length + 1).padStart(2, "0")}`;
     fs.writeFileSync(path.join(out, "batches", name + ".json"), JSON.stringify({
-      instructions: "Judge each item with assessment/RUBRIC.md Part B. Write the result to assessment/out/judgements/" + name + ".json as described in .claude/skills/ai-assessment/SKILL.md.",
+      instructions: "Judge each item with assessment/RUBRIC.md Part B, including B6 (relevant, relevanceNote, aiWritten on every item). Write the result to assessment/out/judgements/" + name + ".json as described in .claude/skills/ai-assessment/SKILL.md.",
       items: toJudge.slice(i, i + size)
     }, null, 2));
     batches.push(name);
