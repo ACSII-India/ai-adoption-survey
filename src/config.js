@@ -64,6 +64,10 @@ module.exports = {
   // Trial mode (DEV_MOCK) only: the passcode for the admin page, known only to the surveyor (ADMIN_PASSCODE, or PASSCODE).
   // Without it, trial sign-in works only on this machine (BASE_URL on localhost).
   adminPasscode: env.ADMIN_PASSCODE || env.PASSCODE || "",
+  // Optional second passcode for a reviewer: sees all submissions, scores and
+  // examples, but cannot change statuses or approve new check-ins.
+  reviewerPasscode: env.REVIEWER_PASSCODE || "",
+  reviewerName: (env.REVIEWER_NAME || "Reviewer").trim(),
   // Employee list (from the standard master sheet), uploaded by the backup job and kept here.
   peoplePath: env.PEOPLE_PATH || require("path").join(require("os").tmpdir(), "ai-survey-people.json"),
 

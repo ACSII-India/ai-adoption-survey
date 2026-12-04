@@ -139,7 +139,7 @@ Open <http://localhost:3000>; sign in to `/admin` with `/auth/signin?as=admin`.
 DEV_MOCK=true NODE_ENV=development EXCEL_LOCAL_PATH="/tmp/AI Survey Results 2026.xlsx" ENABLE_RESULTS_EMAIL=false REQUIRE_EMAIL_CODE=false npm start
 ```
 
-Environment: `NODE_VERSION=22`, `BASE_URL`, `SESSION_SECRET`, `RESULTS_TOKEN`, `ADMIN_PASSCODE` or `PASSCODE` (trial mode: the surveyor's passcode for `/admin`; without it the admin page is switched off), `SURVEY_OWNER`, `CYCLE_NAME`, `ALLOWED_EMAIL_DOMAINS`, `ALLOW_RESUBMIT`, plus the values in `.env.example`.
+Environment: `NODE_VERSION=22`, `BASE_URL`, `SESSION_SECRET`, `RESULTS_TOKEN`, `ADMIN_PASSCODE` or `PASSCODE` (trial mode: the surveyor's passcode for `/admin`; without it the admin page is switched off), `REVIEWER_PASSCODE` and `REVIEWER_NAME` (optional, trial mode: a second passcode that signs a reviewer in to `/admin` to see submissions, scores and examples, without changing statuses or approving new check-ins), `SURVEY_OWNER`, `CYCLE_NAME`, `ALLOWED_EMAIL_DOMAINS`, `ALLOW_RESUBMIT`, plus the values in `.env.example`.
 
 **Timers on the surveyor's machine** (systemd user units in `scripts/systemd/`):
 
