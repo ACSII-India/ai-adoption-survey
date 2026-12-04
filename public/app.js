@@ -186,7 +186,8 @@
 
     if (step.t === "ev-example" || step.t === "ev-followup") {
       const isF = step.t === "ev-followup";
-      el.innerHTML = `<div class="panel"><label class="f" for="ex">${isF ? "Your answer" : "Your example"}</label><textarea id="ex" maxlength="${isF ? 1000 : 2000}"${isF ? "" : ' placeholder="For example: I gave Devin the ticket to add input validation across 6 endpoints, reviewed the PR, fixed one test, and it took 1 hour instead of a day."'}></textarea><p class="hint">Describe it; do not paste confidential content.</p><p class="err" id="xerr" role="alert"></p><div class="row"><button class="btn" id="sendx" type="button">Send</button>${isF ? '<button class="btn ghost" id="skip" type="button">Skip this</button>' : '<button class="btn ghost" id="lower" type="button">I do not have an example; change my answer</button>'}</div></div>`;
+      el.innerHTML = `<div class="panel"><label class="f" for="ex">${isF ? "Your answer" : "Your example"}</label><textarea id="ex" maxlength="${isF ? 1000 : 2000}"${isF ? "" : ' placeholder="For example: I gave Devin the ticket to add input validation across 6 endpoints, reviewed the PR, fixed one test, and it took 1 hour instead of a day."'}></textarea><p class="hint">Type it in your own words; pasting is turned off. Do not include confidential content.</p><p class="err" id="xerr" role="alert"></p><div class="row"><button class="btn" id="sendx" type="button">Send</button>${isF ? '<button class="btn ghost" id="skip" type="button">Skip this</button>' : '<button class="btn ghost" id="lower" type="button">I do not have an example; change my answer</button>'}</div></div>`;
+      noPaste($("ex"), $("xerr"));
       $("ex").focus();
       $("sendx").onclick = () => { const t = $("ex").value.trim(); if (t.length < 15) { $("xerr").textContent = "Add a little more detail."; $("ex").focus(); return; } reviewStep(step.q, t, isF); };
       if (isF) $("skip").onclick = () => reviewStep(step.q, "", true);
@@ -203,6 +204,15 @@
 
     if (step.t === "review") { el.innerHTML = reviewHTML(); bindReview(); scrollEnd(); return; }
     if (step.t === "done") { renderDone(el); scrollEnd(); return; }
+  }
+
+  // Answers must be typed: block paste (keyboard, menu, mobile) and drag-and-drop
+  // into the example and follow-up boxes. The link box still accepts a paste.
+  function noPaste(box, errEl) {
+    const stop = (e) => { e.preventDefault(); errEl.textContent = "Pasting is turned off. Please type your answer in your own words."; };
+    box.addEventListener("paste", stop);
+    box.addEventListener("drop", stop);
+    box.addEventListener("beforeinput", (e) => { if (e.inputType === "insertFromPaste" || e.inputType === "insertFromDrop" || e.inputType === "insertFromPasteAsQuotation") stop(e); });
   }
 
   async function reviewStep(q, text, isFollowup) {
