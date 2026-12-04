@@ -78,6 +78,8 @@ module.exports = {
   // Optional: how to find the survey owner in Teams (for example their work email), shown in brackets.
   surveyOwnerContact: env.SURVEY_OWNER_CONTACT || "",
   allowResubmit: bool("ALLOW_RESUBMIT", false),
+  // Retake links open with the earlier answers filled in (RETAKE_PREFILL=off: start empty).
+  retakePrefill: (env.RETAKE_PREFILL || "on").trim().toLowerCase() !== "off",
   allowedEmailDomains: (env.ALLOWED_EMAIL_DOMAINS || "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean),
   requireEmailCode: bool("REQUIRE_EMAIL_CODE", false),
   // TEMPORARY for the round opened in December 2026.

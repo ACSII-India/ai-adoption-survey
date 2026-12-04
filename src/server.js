@@ -422,6 +422,75 @@ app.post("/api/results/restore-workbook", jobAuth, express.raw({ type: "applicat
 // Personal result link (same one the participant sees after submitting).
 function resultLinkFor(id) { return `${config.baseUrl}/?result=${id}.${hmac(`receipt|${id}`)}`; }
 
+// Retake with the earlier answers filled in. The surveyor sends the person a
+// personal retake link for a check-in that no longer counts (Inactive or
+// Reopened). The link opens the check-in with the earlier answers and examples
+// in place; the examples that did not count because of an answer check (not
+// about the question, the same text for 3+ questions, copied) are emptied and
+// must be written again, with the reason shown. The person can redo any other
+// answer too. RETAKE_PREFILL=off switches it off (the link then starts empty).
+const RETAKE_STATUSES = ["Inactive", "Deleted", "Reopened"];
+function retakeLinkFor(id) { return `${config.baseUrl}/?retake=${id}.${hmac(`retake|${id}`)}`; }
+async function retakeLink(req, res) {
+  const id = str(req.query.id, 20);
+  if (!/^S-[A-Z0-9]{6,12}$/.test(id)) return fail(res, 400, "bad_request", "Unknown submission.");
+  const row = await store.getSubmission(id).catch(() => null);
+  if (!row) return fail(res, 404, "not_found", "Unknown submission.");
+  if (!RETAKE_STATUSES.includes(row.Status)) return fail(res, 409, "still_counts", `${id} is ${row.Status}: set it to Inactive first.`);
+  res.json({ link: retakeLinkFor(id), name: row.Name });
+}
+app.get("/admin/api/retake-link", auth.requireReviewer, auth.requireAdmin, retakeLink);
+app.get("/api/results/retake-link", jobAuth, retakeLink);
+
+// What the person should fix, from the assessment job's answer checks. Never
+// names anyone else (a copied example only says it matches another check-in).
+function fixReason(check, judgement) {
+  const lines = String(check || "").split("\n").map(s => s.trim()).filter(Boolean);
+  const out = [];
+  if (judgement && judgement.relevant === false)
+    out.push(`It was not about what this question asks${judgement.relevanceNote ? `: ${String(judgement.relevanceNote).replace(/^It\s/, "it ")}` : "."}`);
+  const same = lines.find(l => /^Same text as .*does not count/.test(l));
+  if (same) { const n = (same.match(/\((\d+) questions/) || [])[1]; out.push(`The same text was used for ${n || "3 or more"} questions. Write a separate example that fits this question.`); }
+  if (lines.some(l => /^Copied from/i.test(l))) out.push("It matches an example in another person's check-in. Write your own example.");
+  return out.join(" ");
+}
+
+app.post("/api/retake", limiter(10, 30), async (req, res) => {
+  const id = str(req.body.id, 20), r = str(req.body.r, 100);
+  if (!id || !safeEq(r, hmac(`retake|${id}`))) return fail(res, 403, "bad_link", "This retake link is not valid. Ask the survey owner for a new one.");
+  if (!config.retakePrefill) return res.json({ prefill: false });
+  try {
+    const row = await store.getSubmission(id);
+    if (!row || !RETAKE_STATUSES.includes(row.Status)) return fail(res, 409, "not_retake", "This check-in still counts, so it cannot be taken again. Ask the survey owner.");
+    const t = v => String(v ?? "").replace(/^'/, "");
+    const empId = t(row["Respondent ID (Employee ID)"]);
+    const all = await store.listResponses();
+    if (all.some(x => t(x["Respondent ID (Employee ID)"]) === empId && x.Cycle === row.Cycle && x.Status === "Submitted"))
+      return fail(res, 409, "already_resubmitted", "You have already sent a new check-in, so this link is no longer needed.");
+    const qset = Object.keys(bank.questionnaires).find(k => bank.questionnaires[k].name === t(row.Role))
+      || (bank.roleMap.find(m => m.teamRole === t(row["Team role"])) || {}).questionnaire;
+    if (!qset) return res.json({ prefill: false });
+    const qs = Scoring.questionsForRow(bank, qset, row);
+    const answers = {};
+    qs.forEach((q, i) => { const a = t(row[i < 20 ? "R" + String(i + 1).padStart(2, "0") : "C" + String(i - 19).padStart(2, "0")]).toUpperCase(); if (/^[A-E]$/.test(a)) answers[q.id] = a; });
+    const evidence = {};
+    for (const e of await store.listEvidence()) {
+      if (t(e["Submission ID"]) !== id) continue;
+      evidence[t(e["Question ID"])] = { example: t(e.Example), followupQ: t(e["Follow-up question"]), followupA: t(e["Follow-up answer"]), link: t(e.Link) };
+    }
+    const fix = {};
+    for (const a of await store.listAssessmentEvidence(id)) {
+      let j = null; try { j = JSON.parse(t(a.Judgement)); } catch (_) {}
+      const why = fixReason(a["Answer check"], j);
+      if (why && evidence[t(a["Question ID"])]) fix[t(a["Question ID"])] = why;
+    }
+    res.json({ prefill: true, empId, qset, answers, evidence, fix });
+  } catch (e) {
+    console.error("retake failed:", e.message);
+    fail(res, 502, "load_failed", "Your earlier answers could not be loaded. You can still start an empty check-in.");
+  }
+});
+
 // Admin and reviewers: report status and the personal link, to send to someone who lost it.
 app.get("/admin/api/result-link", auth.requireReviewer, (req, res) => {
   const id = str(req.query.id, 20);

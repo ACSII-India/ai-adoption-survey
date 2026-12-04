@@ -106,7 +106,7 @@
       const ask = () => {
         // codeBox: some or all people have codes; needCode: everyone has one, so it is required.
         const codeBox = !!cfg.codeBox, needCode = !!cfg.requireCode;
-        el.innerHTML = `<div class="panel"><p style="margin:0 0 10px">${probation ? "Enter your work email" : "Enter your Employee ID"}${needCode ? " and the check-in code from your email" : codeBox ? ", and your check-in code if you received one by email" : ""}.</p>
+        el.innerHTML = `<div class="panel">${st.retake ? `<p style="margin:0 0 10px"><strong>Taking the check-in again.</strong> After you confirm your details, your earlier answers are filled in${Object.keys(st.retake.fix || {}).length ? ` and you write ${Object.keys(st.retake.fix).length === 1 ? "one example" : Object.keys(st.retake.fix).length + " examples"} again` : ""}. You can change any other answer before you submit.</p>` : ""}<p style="margin:0 0 10px">${probation ? "Enter your work email" : "Enter your Employee ID"}${needCode ? " and the check-in code from your email" : codeBox ? ", and your check-in code if you received one by email" : ""}.</p>
           <div class="grid2f"><div>${probation
             ? '<label class="f" for="lk">Work email</label><input id="lk" type="email" autocomplete="email" maxlength="200">'
             : '<label class="f" for="lk">Employee ID</label><input id="lk" autocomplete="off" spellcheck="false" maxlength="40" placeholder="For example ACSIT-000, or just 000">'}</div>
@@ -143,7 +143,7 @@
           if (st.qset !== f.qset) { st.answers = {}; st.evidence = {}; }
           if (f.lookupEmail !== st.profile.lookupEmail || f.empId !== st.profile.empId) st.verifyToken = "";
           st.profile = { found: true, name: f.name, empId: f.empId, email: f.emailShown, qset: f.qset, probation: !!f.probation, lookupEmail: f.lookupEmail, token: f.token || "" };
-          st.qset = f.qset; save(); render();
+          st.qset = f.qset; applyRetake(); save(); render();
         };
         $("go").focus();
       };
@@ -186,7 +186,8 @@
 
     if (step.t === "ev-example" || step.t === "ev-followup") {
       const isF = step.t === "ev-followup";
-      el.innerHTML = `<div class="panel"><label class="f" for="ex">${isF ? "Your answer" : "Your example"}</label><textarea id="ex" maxlength="${isF ? 1000 : 2000}"${isF ? "" : ' placeholder="For example: I gave Devin the ticket to add input validation across 6 endpoints, reviewed the PR, fixed one test, and it took 1 hour instead of a day."'}></textarea><p class="hint">Type it in your own words; pasting is turned off. Do not include confidential content.</p><p class="err" id="xerr" role="alert"></p><div class="row"><button class="btn" id="sendx" type="button">Send</button>${isF ? '<button class="btn ghost" id="skip" type="button">Skip this</button>' : '<button class="btn ghost" id="lower" type="button">I do not have an example; change my answer</button>'}</div></div>`;
+      const why = !isF && st.retake && st.retake.applied && (st.retake.fix || {})[step.q.id];
+      el.innerHTML = `<div class="panel">${why ? `<div style="border-left:4px solid #b42318;background:#fdecea;padding:8px 12px;margin:0 0 10px"><strong>Your earlier example for this question did not count.</strong> ${esc(why)} Please write a new example.</div>` : ""}<label class="f" for="ex">${isF ? "Your answer" : "Your example"}</label><textarea id="ex" maxlength="${isF ? 1000 : 2000}"${isF ? "" : ' placeholder="For example: I gave Devin the ticket to add input validation across 6 endpoints, reviewed the PR, fixed one test, and it took 1 hour instead of a day."'}></textarea><p class="hint">Type it in your own words; pasting is turned off. Do not include confidential content.</p><p class="err" id="xerr" role="alert"></p><div class="row"><button class="btn" id="sendx" type="button">Send</button>${isF ? '<button class="btn ghost" id="skip" type="button">Skip this</button>' : '<button class="btn ghost" id="lower" type="button">I do not have an example; change my answer</button>'}</div></div>`;
       noPaste($("ex"), $("xerr"));
       $("ex").focus();
       $("sendx").onclick = () => { const t = $("ex").value.trim(); if (t.length < 15) { $("xerr").textContent = "Add a little more detail."; $("ex").focus(); return; } reviewStep(step.q, t, isF); };
@@ -235,7 +236,33 @@
   function reviewHTML() {
     const n = qs().length, ex = Object.keys(st.evidence).length;
     return `<div class="panel"><h2>Review and submit</h2><p style="margin:0 0 10px">You have answered all ${n} questions${ex ? ` and given ${ex} example${ex > 1 ? "s" : ""}` : ""}. Submit to see your result.</p>
+      ${redoHTML()}
       <p class="err" id="serr" role="alert"></p><div class="row"><button class="btn" id="submit" type="button">Submit my check-in</button><button class="btn ghost" id="undo" type="button">Change my last answer</button></div></div>`;
+  }
+
+  // Review: redo any one question (its answer and example are asked again).
+  function redoHTML() {
+    const list = qs(), fixed = st.retake && st.retake.applied ? Object.keys(st.retake.fix || {}) : [];
+    return `<details${st.retake && st.retake.applied ? " open" : ""} style="margin:0 0 10px"><summary>Change an earlier answer</summary>
+      ${fixed.length ? `<p class="hint">You rewrote the example${fixed.length > 1 ? "s" : ""} for ${fixed.map(esc).join(", ")}. Check that every other example still describes what its question asks; redo any that do not.</p>` : ""}
+      <div class="tw"><table><tbody>${list.map((q, i) => { const ev = st.evidence[q.id];
+        return `<tr><td>${i + 1}</td><td>${esc(q.useCase || q.id)}${ev && ev.example ? `<br><span class="hint">${esc(ev.example.slice(0, 90))}${ev.example.length > 90 ? "…" : ""}</span>` : ""}</td><td>${esc(st.answers[q.id] || "")}</td><td><button class="btn ghost" type="button" data-redo="${esc(q.id)}">Redo</button></td></tr>`; }).join("")}</tbody></table></div></details>`;
+  }
+
+  // Retake link: earlier answers and examples, except the examples that must be written again.
+  function applyRetake() {
+    const rt = st.retake;
+    if (!rt || rt.applied) return;
+    if (rt.empId !== st.profile.empId || rt.qset !== st.qset) { delete st.retake; return; }
+    st.answers = {}; st.evidence = {};
+    for (const q of qs()) {
+      const a = rt.answers[q.id]; if (!a) continue;
+      st.answers[q.id] = a;
+      const e = rt.evidence[q.id];
+      if (Scoring.needsEvidence(q, a) && e && e.example && !(rt.fix || {})[q.id])
+        st.evidence[q.id] = { example: e.example, followupQ: e.followupQ || "", followupA: e.followupQ ? (e.followupA || "") : undefined, link: e.link || "" };
+    }
+    rt.applied = true;
   }
 
   /* ---------- result report (built on the server with the assessment rules) ---------- */
@@ -383,13 +410,14 @@
 
   function bindReview() {
     if ($("undo")) $("undo").onclick = undoLast;
+    document.querySelectorAll("[data-redo]").forEach(b => { b.onclick = () => { const id = b.getAttribute("data-redo"); delete st.answers[id]; delete st.evidence[id]; save(); render(); }; });
     if ($("submit")) $("submit").onclick = async () => {
       $("submit").disabled = true; $("serr").textContent = "";
       const evidence = {};
       Object.entries(st.evidence).forEach(([k, v]) => { evidence[k] = { example: v.example, followupQ: v.followupQ || "", followupA: v.followupA || "", link: v.link || "", rating: v.rating || "", summary: v.summary || "", reason: v.reason || "", signature: v.signature || "" }; });
       try {
         const r = await api("/api/submit", { profile: st.profile, answers: st.answers, evidence, verifyToken: st.verifyToken });
-        st.submitted = r; save(); render();
+        st.submitted = r; delete st.retake; save(); render();
       } catch (e) {
         $("serr").textContent = e.message; $("submit").disabled = false;
         if (e.code === "verify_required") { st.verifyToken = ""; save(); render(); }
@@ -423,6 +451,22 @@
         else if (j.status === "withdrawn") showWithdrawn(el);
         else showPending(el, { id, r });
       } catch (e) { el.innerHTML = `<div class="panel"><p class="err" style="margin:0">${esc(e.message)}</p></div>`; }
+      return;
+    }
+    // Personal retake link: /?retake=<submission ID>.<signature>
+    const rlink = new URLSearchParams(location.search).get("retake") || "";
+    if (rlink.includes(".")) {
+      const id = rlink.slice(0, rlink.indexOf(".")), r = rlink.slice(rlink.indexOf(".") + 1);
+      const el = $("input");
+      st = blank(); $("chat").innerHTML = ""; renderHeader();
+      el.innerHTML = '<div class="panel"><p class="thinking" style="margin:0">Loading your earlier answers…</p></div>';
+      try {
+        const j = await api("/api/retake", { id, r });
+        if (j.prefill) st.retake = { id, empId: j.empId, qset: j.qset, answers: j.answers || {}, evidence: j.evidence || {}, fix: j.fix || {} };
+        save(); history.replaceState(null, "", "/"); render();
+      } catch (e) {
+        el.innerHTML = `<div class="panel"><p class="err" style="margin:0 0 10px">${esc(e.message)}</p><div class="row"><a class="btn" href="/">Start an empty check-in</a></div></div>`;
+      }
       return;
     }
     try { st = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { st = blank(); }

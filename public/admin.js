@@ -150,6 +150,7 @@
       if (r.Status === "Submitted") h += '<button class="btn" id="reopen" type="button">Approve a new check-in</button><button class="btn ghost" id="test" type="button">Mark as test entry</button><button class="btn ghost" id="del" type="button">Mark as inactive</button>';
       else h += '<button class="btn ghost" id="restore" type="button">Count this check-in again</button>';
       h += '<span class="hint">Admin only. The row always stays in the Excel file.</span></div>';
+      if (["Inactive", "Deleted", "Reopened"].includes(r.Status)) h += '<h3>Retake link</h3><div id="retakebox"><p class="hint">Loading…</p></div>';
     }
     box.innerHTML = h + "</div>";
     bindReviews(box);
@@ -167,6 +168,22 @@
           catch (e) { const s = getSelection(), g = document.createRange(); g.selectNodeContents($("rlinktext")); s.removeAllRanges(); s.addRange(g); $("rlinkmsg").textContent = "Press Ctrl+C to copy."; }
         };
       } catch (e) { lb.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+    })();
+    // Retake link: opens a new check-in with this one's answers filled in; the
+    // examples that failed an answer check must be written again.
+    (async () => {
+      const tb = $("retakebox"); if (!tb) return;
+      try {
+        const res = await fetch(`/admin/api/retake-link?id=${encodeURIComponent(sel)}`); const j = await res.json();
+        if (!res.ok) throw new Error(j.message || "Could not load the retake link.");
+        tb.innerHTML = `<p style="margin:0 0 6px">Send this to the person on Teams. It opens a new check-in with these answers filled in; examples that did not count (not about the question, the same text for 3 or more questions, copied) are asked again, with the reason. Without the link they start empty.</p>
+          <p class="hint" style="margin:0 0 6px"><code id="retaketext" style="word-break:break-all">${esc(j.link)}</code></p>
+          <div class="row" style="margin-top:0"><button class="btn ghost" id="copyretake" type="button">Copy retake link</button><span class="hint" id="retakemsg" role="status"></span></div>`;
+        $("copyretake").onclick = async () => {
+          try { await navigator.clipboard.writeText(j.link); $("retakemsg").textContent = "Copied."; }
+          catch (e) { const s = getSelection(), g = document.createRange(); g.selectNodeContents($("retaketext")); s.removeAllRanges(); s.addRange(g); $("retakemsg").textContent = "Press Ctrl+C to copy."; }
+        };
+      } catch (e) { tb.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
     })();
     const setStatus = async status => { try { await post("/admin/api/status", { submissionId: sel, status }); await load(); } catch (e) { alert(e.message); } };
     if ($("del")) $("del").onclick = () => { if (confirm(`Mark the check-in from ${r.Name} as inactive? It stays in the Excel file, stops counting, and they can submit again.`)) setStatus("Inactive"); };
