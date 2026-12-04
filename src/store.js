@@ -211,7 +211,13 @@ class LocalFileStore {
     const locked = () => new Error(`The Excel file is open in Excel. Close "${this.file}" and try again.`);
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
-        await wb.xlsx.writeFile(this.file);
+        // Write a temporary file and rename it over the workbook, so a
+        // download or read never sees a half-written (or empty) file. After a
+        // restart the assessment job re-uploads every report, one save each,
+        // and the backup job's downloads used to land mid-write.
+        const tmp = `${this.file}.${process.pid}.tmp`;
+        try { await wb.xlsx.writeFile(tmp); fs.renameSync(tmp, this.file); }
+        catch (e) { try { fs.rmSync(tmp, { force: true }); } catch (_) {} throw e; }
         try { fs.copyFileSync(this.file, this.file.replace(/\.xlsx?$/i, " - snapshot.xlsx")); }
         catch (e) { console.warn("snapshot copy skipped:", e.message); }
         return;
