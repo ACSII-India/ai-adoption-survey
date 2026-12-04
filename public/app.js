@@ -427,6 +427,16 @@
     }
     try { st = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { st = blank(); }
     if (st.qset && !bank.questionnaires[st.qset]) { st.qset = ""; st.answers = {}; st.evidence = {}; }
+    // A check-in this browser sent earlier and the surveyor has since withdrawn
+    // (Inactive, so the person can take it again): forget its answers so the new
+    // check-in starts from the beginning (Employee ID again, so the role is
+    // looked up afresh). On a network error keep everything as it is.
+    if (st.submitted && st.submitted.submissionId && st.submitted.receipt) {
+      try {
+        const j = await fetchResult(st.submitted.submissionId, st.submitted.receipt);
+        if (j.status === "withdrawn") { st = blank(); save(); }
+      } catch (e) {}
+    }
     render();
   })();
 })();
