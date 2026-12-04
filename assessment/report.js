@@ -282,7 +282,7 @@ async function main() {
       Decision: x.decision ? x.decision.decision : "Not assessed", "Lower-level use": j.qualityRejected ? "" : j.lowerLevel ? "Yes" : "",
       Reason: j.reason || "", "To improve": j.improve || "", Example: x.evidence ? x.evidence.example : "",
       "Answer check": [
-        x.sameTextAs.length ? `Same text as ${x.sameTextAs.join(", ")}${x.decision && x.decision.sameTextCounted ? ` (counted for ${x.decision.sameTextCounted} only)` : ""}` : "",
+        x.sameTextAs.length ? `Same text as ${x.sameTextAs.join(", ")}${x.decision && x.decision.sameTextTooOften ? ` (${x.decision.sameTextTooOften} questions: more than 2, does not count)` : " (allowed for 2 questions when it fits each)"}` : "",
         x.copiedFrom ? `Copied from ${x.copiedFrom.name} (${x.copiedFrom.empId}), ${x.copiedFrom.questionId}` : "",
         x.copiedBy.length ? `Later given by ${x.copiedBy.map(b => `${b.name} (${b.empId}), ${b.questionId}`).join("; ")}` : "",
         x.decision && x.decision.offTopic ? `Not about the question: ${j.relevanceNote || ""}` : "",
@@ -394,7 +394,7 @@ async function main() {
    "A level is reached when at least half of its practices count: 1 of 2, 2 of 3, 3 of 6, 2 of 4. A person's level is the highest level reached without skipping a step.",
    "At Levels 5–7 a practice counts for the confirmed level only when its example meets all 4 checks for its level. 3 of 4 = Needs more evidence (not counted).",
    "Score = level + share of the next level's practices already in place.",
-   "Answer checks: the same text for several questions counts once at most; an example copied from another person, or not about its question, does not count; 'possibly AI-written' is a flag only. Disqualified (take the check-in again, left out of all figures): one text for 3+ questions, any copied example, or 3+ examples not about their question.",
+   "Answer checks: the same text may be used for 2 questions, counting for each it fits; used for 3 or more, it counts for none and disqualifies; an example copied from another person, or not about its question, does not count; 'possibly AI-written' is a flag only. Disqualified (take the check-in again, left out of all figures): one text for 3+ questions, any copied example, or 3+ examples not about their question.",
    "Group level = the level at least half the group has reached (median). Shown only with at least 5 people and, when group sizes are known, 60% coverage."]
     .forEach((s, i) => { const r = method.addRow([s]); if (i === 0) r.font = { bold: true }; r.alignment = { wrapText: true }; });
 

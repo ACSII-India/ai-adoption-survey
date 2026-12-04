@@ -225,15 +225,18 @@ function score(person, judgements, opts = {}) {
   });
   const byQ = Object.fromEntries(practices.map(p => [p.id, p]));
 
-  // Answer checks (Part C). The same text for several questions counts for
-  // one of them at most; a copy of another person's example never counts.
+  // Answer checks (Part C). The same text may be used for up to
+  // sameTextAllowedFor questions (2): it counts for each one where it is about
+  // that question and meets its checks (the judge decides relevance per
+  // question). Used more often, it counts for none of them (and disqualifies).
+  // A copy of another person's example never counts.
   const groups = sameTextGroups(person);
+  const allowed = AC.sameTextAllowedFor || 2;
   for (const g of groups) {
-    const ps = g.map(id => byQ[id]).filter(Boolean);
-    const keeper = ps.find(p => p.decision && p.decision.decision === "Meets");
-    for (const p of ps) {
-      p.sameTextAs = g.filter(id => id !== p.id);
-      if (p !== keeper && p.decision && p.decision.decision === "Meets") p.decision = { ...p.decision, decision: "Does not meet", sameTextCounted: keeper.id };
+    for (const id of g) {
+      const p = byQ[id]; if (!p) continue;
+      p.sameTextAs = g.filter(x => x !== id);
+      if (g.length > allowed && p.decision) p.decision = { ...p.decision, decision: "Does not meet", sameTextTooOften: g.length };
     }
   }
   for (const c of opts.copied || []) {

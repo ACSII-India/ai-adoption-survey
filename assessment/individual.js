@@ -40,7 +40,7 @@ function checkText(p) {
   const d = p.decision || {};
   if (d.copied) return "This example is the same as one in another person's check-in. Examples must describe your own work.";
   if (d.offTopic) return "This example is not about this practice.";
-  if (d.sameTextCounted) return `You gave the same text for another question, where it already counts. Each practice needs its own example.`;
+  if (d.sameTextTooOften) return `You gave the same text for ${d.sameTextTooOften} questions. The same example may be used for two questions at most.`;
   return "";
 }
 

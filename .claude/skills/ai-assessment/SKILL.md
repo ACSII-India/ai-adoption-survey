@@ -24,7 +24,7 @@ Run commands from the project root with Node 22. If `node -v` is older, prefix c
   - 4 of 4 Meets · 3 of 4 Needs more evidence (does not count) · 2 or fewer, or lower-level use, Does not meet
 - Score = level + share of the next level already in place.
 - Groups: level = the level at least half the group has reached; shown only with 5+ people and 60%+ coverage.
-- **Answer checks** (Part C, B6): the same text for several questions counts once at most; an example copied from another person, or not about its question, does not count; "possibly AI-written" is a flag only. **Disqualified** (report says take the check-in again) when one text is used for 3+ questions, any example is copied from someone else, or 3+ examples are off-topic. The script decides this, not you.
+- **Answer checks** (Part C, B6): the same text may be used for 2 questions, counting for each it truly fits (judge relevance per question); an example copied from another person, or not about its question, does not count; "possibly AI-written" is a flag only. **Disqualified** (report says take the check-in again) when one text is used for 3+ questions, any example is copied from someone else, or 3+ examples are off-topic. The script decides this, not you.
 
 **Changing the rules:** only between cycles, never during one. Change `RUBRIC.md` and `rules.json` together and raise `version` in `rules.json`. The trend sheets then warn that changes may come from the rules.
 

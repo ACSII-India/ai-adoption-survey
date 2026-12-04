@@ -107,14 +107,14 @@ Three more fields on every judgement:
 - **`relevanceNote`**: when `relevant` is false, one sentence for the surveyor saying what the example is about instead ("Lists the person's own ticket workflow; no coaching of colleagues."). Empty when true.
 - **`aiWritten`**: `{ "likely": true|false, "signs": "..." }`. `likely: true` only with clear signs that the text was generated rather than written from experience: polished generic wording with no detail only the person would know (no names, numbers, systems or dates from their work), marketing tone ("seamlessly", "leveraging", "robust", "empowering"), a textbook structure that restates the question, or the same polished template across all of the person's examples. Typing errors, informal grammar and specific details are signs of a person. In `signs`, say what you saw in under 20 words. **This is a flag for the surveyor only: it never changes the decision**, because it cannot be proven from the text.
 
-When `sameTextAlsoUsedFor` lists other questions, the person gave the same text for those questions too. Judge relevance strictly for each question: one text rarely describes several different practices. The script counts a repeated text for one question at most (Part C).
+When `sameTextAlsoUsedFor` lists other questions, the person gave the same text for those questions too. Judge relevance strictly for each question: the text must show this question's practice, not only the other one. The script allows one text for 2 questions at most (Part C).
 
 ## Part C. Automatic checks (scripts)
 
 **Quality filter.** Before Claude sees it, an example is marked **Does not meet** automatically when the example and follow-up together have fewer than 12 real words, or more than 40% of the words are random characters. These are listed for the surveyor to check.
 
 **Answer checks** (rules 1.1). Two example texts are "the same" when at least 80% of the shorter one's three-word sequences also appear in the other (texts under 12 words are not compared). This catches a pasted text with a few words changed.
-- **Same text for several questions:** the same text counts for **one** of those questions at most (the first in question order where it Meets); for the others it is Does not meet.
+- **Same text for several questions:** the same text may be used for **2 questions**. It counts for each of them where it is about that question and meets its checks (`relevant` and the four checks are judged per question). Used for **3 or more** questions, it counts for none of them, and the person is disqualified (below).
 - **Copied from another person:** an example that is the same as one in an earlier check-in by someone else is Does not meet. The earlier check-in is flagged as "Copied by another person" for the surveyor, without any penalty.
 - **Not about the question:** `relevant` false (B6), Does not meet.
 - **Possibly AI-written:** `aiWritten.likely` (B6). Flag only, never changes a decision.

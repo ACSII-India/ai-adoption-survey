@@ -36,6 +36,7 @@
   "_answerChecks": "Checks that an answer is the person's own and about the question (RUBRIC.md Part C). Two texts are 'the same' when at least similarAt of the shorter one's word triples also appear in the other (only texts of at least minWordsToCompare words are compared). Disqualified: the report says so and the person must take the check-in again.",
   "answerChecks": {
     "similarAt": 0.8,
+    "sameTextAllowedFor": 2,
     "minWordsToCompare": 12,
     "disqualifyWhen": { "sameTextForQuestions": 3, "copiedFromAnotherPerson": 1, "offTopicExamples": 3 }
   },
