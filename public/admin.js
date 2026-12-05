@@ -36,7 +36,7 @@
     const pending = data.evidence.filter(e => !e["Reviewer decision"] && submitted.some(r => r["Submission ID"] === e["Submission ID"])).length;
     let h = `<div class="panel"><h2>Responses, ${esc(me.cycle)}</h2><p class="hint" style="margin-top:0">Signed in as ${esc(me.name)} (${me.role}). ${submitted.length} submitted, ${pending} examples waiting for review.</p>
       <div class="row" style="margin-top:0">${me.mock ? "" : '<a class="btn" href="/admin/api/download">Download Excel file</a><button class="btn ghost" id="open" type="button">Open in Excel online</button>'}<button class="btn ghost" id="reload" type="button">Refresh</button></div>
-      <div class="row"><button class="chip" type="button" data-tab="people" aria-pressed="${tab === "people"}">People</button><button class="chip" type="button" data-tab="sheet" aria-pressed="${tab === "sheet"}">Spreadsheet view</button><button class="chip" type="button" data-tab="queue" aria-pressed="${tab === "queue"}">Review queue (${pending})</button><button class="chip" type="button" data-tab="checks" aria-pressed="${tab === "checks"}">Answer checks (${flagged().length})</button>
+      <div class="row"><button class="chip" type="button" data-tab="people" aria-pressed="${tab === "people"}">People</button><button class="chip" type="button" data-tab="sheet" aria-pressed="${tab === "sheet"}">Spreadsheet view</button><button class="chip" type="button" data-tab="queue" aria-pressed="${tab === "queue"}">Review queue (${pending})</button><button class="chip" type="button" data-tab="checks" aria-pressed="${tab === "checks"}">Answer checks (${flagged().filter(r => !confirmedOf(r).disqualified).length + disqualifiedAll().length})</button>
       <label style="display:inline-flex;gap:6px;align-items:center;margin-left:8px"><input type="checkbox" id="all" style="width:auto" ${showAll ? "checked" : ""}> Include inactive, test and superseded</label></div>`;
     const asks = data.responses.filter(r => r.Status === "Submitted" && r["New check-in requested (UTC)"]);
     if (asks.length && me.role === "admin") h += `<div class="panel" style="margin:12px 0 0;border-left:4px solid #b45309"><h3 style="margin-top:0">New check-in requests waiting for approval (${asks.length})</h3>
@@ -53,7 +53,19 @@
     }
     if (!rows.length) h += '<p>No responses yet.</p>';
     else if (tab === "checks") {
-      const f = flagged().filter(r => rows.includes(r)).sort((a, b) => (confirmedOf(b).disqualified ? 1 : 0) - (confirmedOf(a).disqualified ? 1 : 0) || String(a.Name).localeCompare(String(b.Name)));
+      // Every disqualified check-in stays listed, whatever its status now (Inactive for a retake,
+      // or replaced by a new check-in), so the reason can be explained to the person later.
+      const dq = disqualifiedAll().sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
+      const nowOf = r => {
+        const emp = String(r["Respondent ID (Employee ID)"]).trim().toLowerCase();
+        const n = data.responses.find(x => x !== r && x.Status === "Submitted" && x.Cycle === r.Cycle && String(x["Respondent ID (Employee ID)"]).trim().toLowerCase() === emp);
+        if (n) { const c = confirmedOf(n); return `New check-in ${esc(String(n["Submitted at (UTC)"]).slice(0, 10))}: ${!c ? "not assessed yet" : c.disqualified ? '<b style="color:#b42318">Disqualified again</b>' : `Level ${esc(c.level)}, ${esc(scoreText(c.score))}`}`; }
+        return r.Status === "Submitted" ? "Still the current check-in (no level)" : "No new check-in yet";
+      };
+      h += `<h3 style="margin:12px 0 4px">Disqualified check-ins (${dq.length})</h3><p class="hint" style="margin:0 0 6px">Kept here for good, including after the person takes the check-in again, so you can tell them why. Open a row for each example and its reason.</p>`;
+      h += dq.length ? `<div class="tw"><table><thead><tr><th>Name</th><th>Employee ID</th><th>Submitted</th><th>Why it was disqualified</th><th>Now</th></tr></thead><tbody>${dq.map(r => { const c = confirmedOf(r); return `<tr class="click" tabindex="0" data-id="${esc(r["Submission ID"])}"><td>${esc(r.Name)}<br><span class="hint">${esc(r["Submission ID"])}, ${esc(r.Status)}</span></td><td>${esc(r["Respondent ID (Employee ID)"])}</td><td>${esc(String(r["Submitted at (UTC)"]).slice(0, 10))}</td><td style="white-space:pre-line">${esc([c.reasons, c.answerChecks].filter(Boolean).join("\n"))}</td><td>${nowOf(r)}</td></tr>`; }).join("")}</tbody></table></div>` : "<p>None.</p>";
+      h += '<h3 style="margin:16px 0 4px">Other answer checks</h3>';
+      const f = flagged().filter(r => rows.includes(r) && !confirmedOf(r).disqualified).sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
       h += `<p class="hint" style="margin:12px 0 6px">Found by the assessment: the same text for several questions, examples copied from another person's check-in, examples not about their question, and examples that read as AI-written (a flag only). <b>Disqualified</b> check-ins have no level; approve a new check-in for them and ask them to take it again. The person never sees other people's names.</p>`;
       h += f.length ? `<div class="tw"><table><thead><tr><th>Name</th><th>Employee ID</th><th>Result</th><th>What was found</th></tr></thead><tbody>${f.map(r => { const c = confirmedOf(r); return `<tr class="click" tabindex="0" data-id="${esc(r["Submission ID"])}"><td>${esc(r.Name)}</td><td>${esc(r["Respondent ID (Employee ID)"])}</td><td>${c.disqualified ? '<b style="color:#b42318">Disqualified</b>' : `Level ${esc(c.level)}, ${esc(scoreText(c.score))}`}</td><td style="white-space:pre-line">${esc(c.answerChecks)}</td></tr>`; }).join("")}</tbody></table></div>` : "<p>Nothing found.</p>";
     } else if (tab === "sheet") {
@@ -83,6 +95,7 @@
   const confirmedOf = r => (data.confirmed || {})[r["Submission ID"]];
   // Check-ins with answer checks (same text, copied, off-topic, possibly AI-written) or disqualified.
   const flagged = () => visible().filter(r => { const c = confirmedOf(r); return c && (c.disqualified || c.answerChecks); });
+  const disqualifiedAll = () => data.responses.filter(r => r.Status !== "Test" && (confirmedOf(r) || {}).disqualified);
   // The exact confirmed score (level + share of the next level, to two decimals
   // at most: 4.25, 4.33, 4.5); a whole number shows as 4.0.
   const scoreText = v => (v === "" || v == null || isNaN(Number(v))) ? String(v ?? "") : Number.isInteger(Number(v)) ? Number(v).toFixed(1) : String(Number(v));
