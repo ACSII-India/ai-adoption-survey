@@ -145,12 +145,13 @@
         Reopened: "You approved a new check-in. This one no longer counts; the person can submit again.",
         Test: "Marked as a test entry. It does not count, and the person can send their real check-in.",
         Inactive: "Inactive. It does not count, and the person can submit again.",
-        Deleted: "Inactive. It does not count, and the person can submit again."
+        Deleted: "Inactive. It does not count, and the person can submit again.",
+        Superseded: "Replaced by this person's newer check-in. It does not count."
       }[r.Status] || ""}${r["Status changed by"] ? ` <br>Changed to ${esc(r.Status)} by ${esc(r["Status changed by"])} on ${esc(r["Status changed on (UTC)"])} UTC.` : ""}</p><div class="row">`;
       if (r.Status === "Submitted") h += '<button class="btn" id="reopen" type="button">Approve a new check-in</button><button class="btn ghost" id="test" type="button">Mark as test entry</button><button class="btn ghost" id="del" type="button">Mark as inactive</button>';
       else h += '<button class="btn ghost" id="restore" type="button">Count this check-in again</button>';
       h += '<span class="hint">Admin only. The row always stays in the Excel file.</span></div>';
-      if (["Inactive", "Deleted", "Reopened"].includes(r.Status)) h += '<h3>Retake link</h3><div id="retakebox"><p class="hint">Loading…</p></div>';
+      if (["Inactive", "Deleted", "Reopened"].includes(r.Status) && (confirmedOf(r) || {}).disqualified) h += '<h3>Retake link</h3><div id="retakebox"><p class="hint">Loading…</p></div>';
     }
     box.innerHTML = h + "</div>";
     bindReviews(box);

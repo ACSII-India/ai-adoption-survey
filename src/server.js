@@ -430,6 +430,10 @@ function resultLinkFor(id) { return `${config.baseUrl}/?result=${id}.${hmac(`rec
 // must be written again, with the reason shown. The person can redo any other
 // answer too. RETAKE_PREFILL=off switches it off (the link then starts empty).
 const RETAKE_STATUSES = ["Inactive", "Deleted", "Reopened"];
+// Retakes are only for check-ins the assessment disqualified.
+async function isDisqualified(id) {
+  return (await store.listAssessments()).some(a => String(a["Submission ID"] ?? "").replace(/^'/, "") === id && a.Result === "Disqualified");
+}
 function retakeLinkFor(id) { return `${config.baseUrl}/?retake=${id}.${hmac(`retake|${id}`)}`; }
 async function retakeLink(req, res) {
   const id = str(req.query.id, 20);
@@ -437,6 +441,7 @@ async function retakeLink(req, res) {
   const row = await store.getSubmission(id).catch(() => null);
   if (!row) return fail(res, 404, "not_found", "Unknown submission.");
   if (!RETAKE_STATUSES.includes(row.Status)) return fail(res, 409, "still_counts", `${id} is ${row.Status}: set it to Inactive first.`);
+  if (!(await isDisqualified(id))) return fail(res, 409, "not_disqualified", "Retake links are only for disqualified check-ins.");
   res.json({ link: retakeLinkFor(id), name: row.Name });
 }
 app.get("/admin/api/retake-link", auth.requireReviewer, auth.requireAdmin, retakeLink);
@@ -461,7 +466,7 @@ app.post("/api/retake", limiter(10, 30), async (req, res) => {
   if (!config.retakePrefill) return res.json({ prefill: false });
   try {
     const row = await store.getSubmission(id);
-    if (!row || !RETAKE_STATUSES.includes(row.Status)) return fail(res, 409, "not_retake", "This check-in still counts, so it cannot be taken again. Ask the survey owner.");
+    if (!row || !RETAKE_STATUSES.includes(row.Status) || !(await isDisqualified(id))) return fail(res, 409, "not_retake", "This retake link can no longer be used. Ask the survey owner.");
     const t = v => String(v ?? "").replace(/^'/, "");
     const empId = t(row["Respondent ID (Employee ID)"]);
     const all = await store.listResponses();
@@ -594,7 +599,8 @@ async function changeStatus(req, res, jobBy) {
   // Submitted: counts. Inactive: no longer counts (rows marked "Deleted" earlier mean the same). Test: a trial entry. Reopened: the surveyor approved a
   // new check-in for this person. Only "Submitted" blocks a new check-in, and only it is assessed.
   const status = str(req.body.status, 20), id = str(req.body.submissionId, 20);
-  if (!["Submitted", "Inactive", "Test", "Reopened"].includes(status)) return fail(res, 400, "bad_status", "Unknown status.");
+  // Superseded (replaced by the person's newer check-in) only through the job API.
+  if (!["Submitted", "Inactive", "Test", "Reopened"].concat(jobBy ? ["Superseded"] : []).includes(status)) return fail(res, 400, "bad_status", "Unknown status.");
   try {
     if (status === "Submitted") {
       const all = await store.listResponses(), r = all.find(x => x["Submission ID"] === id);
