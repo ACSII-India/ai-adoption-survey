@@ -198,8 +198,8 @@
 
     if (step.t === "ev-link") {
       el.innerHTML = '<div class="panel"><label class="f" for="ln">Link (optional)</label><input type="url" id="ln" placeholder="https://" maxlength="500"><p class="err" id="lerr" role="alert"></p><div class="row"><button class="btn" id="add" type="button">Add link</button><button class="btn ghost" id="nol" type="button">No link</button></div></div>';
-      $("add").onclick = () => { const v = $("ln").value.trim(); if (!/^https?:\/\/\S+$/i.test(v)) { $("lerr").textContent = "Enter a link that starts with https://"; $("ln").focus(); return; } st.evidence[step.q.id].link = v; save(); render(); };
-      $("nol").onclick = () => { st.evidence[step.q.id].link = ""; save(); render(); };
+      $("add").onclick = () => { const v = $("ln").value.trim(); if (!/^https?:\/\/\S+$/i.test(v)) { $("lerr").textContent = "Enter a link that starts with https://"; $("ln").focus(); return; } (st.evidence[step.q.id] = st.evidence[step.q.id] || {}).link = v; save(); render(); };
+      $("nol").onclick = () => { (st.evidence[step.q.id] = st.evidence[step.q.id] || {}).link = ""; save(); render(); };
       scrollEnd(); return;
     }
 
@@ -217,7 +217,7 @@
   }
 
   async function reviewStep(q, text, isFollowup) {
-    const ev = st.evidence[q.id];
+    const ev = st.evidence[q.id] || (st.evidence[q.id] = {});
     if (isFollowup) ev.followupA = text; else { ev.example = text; delete ev.followupQ; delete ev.followupA; }
     busy = true; save(); render();
     let r = null;
@@ -261,6 +261,7 @@
       const e = rt.evidence[q.id];
       if (Scoring.needsEvidence(q, a) && e && e.example && !(rt.fix || {})[q.id])
         st.evidence[q.id] = { example: e.example, followupQ: e.followupQ || "", followupA: e.followupQ ? (e.followupA || "") : undefined, link: e.link || "" };
+      else if (Scoring.needsEvidence(q, a)) st.evidence[q.id] = {};
     }
     rt.applied = true;
   }
