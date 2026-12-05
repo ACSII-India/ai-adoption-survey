@@ -40,7 +40,10 @@
   "optional_columns": {
     "Individual": {
       "Advanced round": [
-        "Yes/No. Did this person sit the round this workbook overlays?",
+        "Yes = sat the round. No = was INVITED and did not sit it, so the level",
+        "is carried forward. BLANK = was never invited, and the round does not",
+        "apply to them. The blank is not a missing value; two states would put",
+        "'did not submit the advanced round' on people nobody asked.",
         "'Responded' answers a different question - it means they answered the",
         "FIRST round - so without this column a person left at Level 4 because",
         "nobody asked them again looks identical to one who confirmed Level 4",

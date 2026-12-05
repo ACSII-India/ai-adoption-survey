@@ -185,13 +185,24 @@ def main() -> int:
     # touch it. Without a second flag, a person shown at Level 4 because this
     # round confirmed it with written evidence is indistinguishable from one
     # shown at Level 4 because nobody asked them again - and the second is the
-    # person a manager needs to find. Default No; the merge below says Yes.
+    # person a manager needs to find.
+    #
+    # THREE STATES, not two, and the third is the one that matters:
+    #
+    #   Yes     sat the round
+    #   No      was INVITED and did not sit it  -> level carried forward
+    #   blank   was never invited               -> the round does not apply
+    #
+    # Two states put "did not submit the advanced round" on 27 people who were
+    # never asked to. Somebody at Level 2 was outside the band by design, so
+    # saying their level was not re-confirmed is noise about a test that was
+    # never in play for them.
     ADV = "Advanced round"
     if ADV not in col:
         ws.cell(1, ws.max_column + 1, ADV)
         col[ADV] = ws.max_column
     for x in range(2, ws.max_row + 1):
-        ws.cell(x, col[ADV], "No")
+        ws.cell(x, col[ADV], "")
 
     # ---- the merge -------------------------------------------------------
     # Employee ID alone is not an identity. The survey issues a provisional id
@@ -202,7 +213,7 @@ def main() -> int:
     # sides agree on, so it is the fallback.
     by_email = {r["email"]: r for r in new.values() if r.get("email")}
 
-    moved, kept, updated, declines, took = [], 0, 0, [], 0
+    moved, kept, updated, declines, took, uninvited = [], 0, 0, [], 0, []
     seen, matched_emails = set(), set()
     for x in range(2, ws.max_row + 1):
         eid = str(ws.cell(x, col["Employee ID"]).value or "").strip()
@@ -214,29 +225,44 @@ def main() -> int:
         src = new.get(eid) or (by_email.get(mail) if mail else None)
         if src and src.get("email"):
             matched_emails.add(src["email"])
-        if src is not None:
-            # They sat it. Whether their level moved is a separate question:
-            # somebody at Level 2 who answered is still outside BAND and keeps
-            # their row, but they did take the round and the flag says so.
-            ws.cell(x, col[ADV], "Yes")
-            took += 1
-            # Everything on the card that DESCRIBES THE SUBMISSION has to come
-            # from the submission whose level is being shown, or the card
-            # contradicts itself. `Flags` is the one that bit: a reviewer flag
-            # raised on the first round sat beside a level the second round
-            # awarded, so somebody whose new answers raised nothing at all
-            # still read as "Same answer everywhere". It was wrong on 42 of
-            # the 91 people this round assessed. Blank clears it, which is the
-            # point - a flag the new round did not raise must not survive it.
-            if "Flags" in col:
-                ws.cell(x, col["Flags"], src["flags"])
-            if "Questions answered" in col and src["answered"] is not None:
-                ws.cell(x, col["Questions answered"], src["answered"])
-            if "Completed (UTC)" in col and src["_when"]:
-                ws.cell(x, col["Completed (UTC)"], stamp(src["_when"]))
-        if was not in BAND or src is None:
+        # THE OVERLAY TOUCHES THE INVITED BAND AND NOBODY ELSE. The link went
+        # to people at Level 3 and 4; anybody else was not eligible, so their
+        # row stays exactly as the earlier round left it - level, score, date
+        # and flags alike.
+        #
+        # A handful below the band submitted anyway. Writing their new date and
+        # flags while holding their old level produced a card reading
+        # "Advanced round, 4 December" above a Level 1 from 26 November: three
+        # fields from the new round and the one that matters from the old. The
+        # whole row is left alone instead, and they are reported by name.
+        if was not in BAND:
+            if src is not None:
+                uninvited.append((eid, src["person"], was))
             kept += 1
             continue
+        if src is None:
+            # Invited, did not sit it. This is the only case the page calls
+            # "carried forward", because it is the only one where a level was
+            # put up for re-confirmation and did not get it.
+            ws.cell(x, col[ADV], "No")
+            kept += 1
+            continue
+        ws.cell(x, col[ADV], "Yes")
+        took += 1
+        # Everything on the card that DESCRIBES THE SUBMISSION has to come from
+        # the submission whose level is being shown, or the card contradicts
+        # itself. `Flags` is the one that bit: a reviewer flag raised on the
+        # first round sat beside a level the second round awarded, so somebody
+        # whose new answers raised nothing at all still read as "Same answer
+        # everywhere". It was wrong on 42 of the 91 people this round assessed.
+        # Blank clears it, which is the point - a flag the new round did not
+        # raise must not survive it.
+        if "Flags" in col:
+            ws.cell(x, col["Flags"], src["flags"])
+        if "Questions answered" in col and src["answered"] is not None:
+            ws.cell(x, col["Questions answered"], src["answered"])
+        if "Completed (UTC)" in col and src["_when"]:
+            ws.cell(x, col["Completed (UTC)"], stamp(src["_when"]))
         lv = src["level"]
         if a.floor and was is not None and lv < was:
             kept += 1
@@ -334,8 +360,15 @@ def main() -> int:
     rewrite_membership(wb, by_id)
     rewrite_project_team(wb, by_id, top, ladder)
 
+    invited_not_taken = sum(1 for x in range(2, ws.max_row + 1)
+                            if str(ws.cell(x, col[ADV]).value or "") == "No")
     print(f"  took the advanced round: {took + len(added)}"
           f"  ({took} already on the base, {len(added)} new)")
+    print(f"  invited, did not sit it: {invited_not_taken}  (level carried forward)")
+    if uninvited:
+        print(f"  submitted but NOT INVITED: {len(uninvited)}  (row left untouched)")
+        for e, nm, lv in sorted(uninvited, key=lambda u: -(u[2] or 0)):
+            print(f"      {e:12}{nm:26}stays at Level {lv}")
     print(f"  updated from the round : {updated}")
     print(f"  kept as they are       : {kept}")
     print(f"  added (not on the base): {len(added)}  {[e for e, _, _ in added]}")
