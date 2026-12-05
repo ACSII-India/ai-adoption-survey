@@ -38,7 +38,12 @@
   }
 
   const bubble = (cls, html) => `<div class="msg ${cls}">${html}</div>`;
-  const evAsk = q => `That is Level ${q.level} use. Tell me about one real example from the last three months: what you did, which AI tool you used, how you checked the output, and what it saved or improved.`;
+  // The practice is named here on purpose. Without it this sentence is word for
+  // word identical for every question at the same level, so somebody writing
+  // four Level 7 examples in a row sees the same line four times and reads it
+  // as the form looping rather than as four different questions. Two people on
+  // the Dec 2026 retake round reported exactly that and both stopped part way.
+  const evAsk = q => `That is Level ${q.level} use${q.useCase ? `, for ${q.useCase}` : ""}. Tell me about one real example from the last three months: what you did, which AI tool you used, how you checked the output, and what it saved or improved.`;
   // How many of the questions on offer belong to the role itself. The rest,
   // when there are any, are the shared cross-role set.
   const roleCount = () => (st.qset && bank.questionnaires[st.qset] ? bank.questionnaires[st.qset].questions.length : 0);
@@ -187,7 +192,15 @@
     if (step.t === "ev-example" || step.t === "ev-followup") {
       const isF = step.t === "ev-followup";
       const why = !isF && st.retake && st.retake.applied && (st.retake.fix || {})[step.q.id];
-      el.innerHTML = `<div class="panel">${why ? `<div style="border-left:4px solid #b42318;background:#fdecea;padding:8px 12px;margin:0 0 10px"><strong>Your earlier example for this question did not count.</strong> ${esc(why)} Please write a new example.</div>` : ""}<label class="f" for="ex">${isF ? "Your answer" : "Your example"}</label><textarea id="ex" maxlength="${isF ? 1000 : 2000}"${isF ? "" : ' placeholder="For example: I gave Devin the ticket to add input validation across 6 endpoints, reviewed the PR, fixed one test, and it took 1 hour instead of a day."'}></textarea><p class="hint">Type it in your own words; pasting is turned off. Do not include confidential content.</p><p class="err" id="xerr" role="alert"></p><div class="row"><button class="btn" id="sendx" type="button">Send</button>${isF ? '<button class="btn ghost" id="skip" type="button">Skip this</button>' : '<button class="btn ghost" id="lower" type="button">I do not have an example; change my answer</button>'}</div></div>`;
+      // Which question this box belongs to, and how many examples are left.
+      // The panel used to show neither, so four examples in a row looked like
+      // one question asked over and over and Send looked as though it had done
+      // nothing. The progress count is what tells somebody they are moving.
+      const all = qs(), qi = all.indexOf(step.q) + 1;
+      const owed = all.filter(x => Scoring.needsEvidence(x, st.answers[x.id]) && st.evidence[x.id]);
+      const left = owed.filter(x => !(st.evidence[x.id] || {}).example).length;
+      const head = `<p class="hint" style="margin:0 0 6px"><strong>Question ${qi} of ${all.length}${step.q.useCase ? ` — ${esc(step.q.useCase)}` : ""}</strong>${!isF && left > 1 ? ` · ${left} examples still to write` : ""}</p>`;
+      el.innerHTML = `<div class="panel">${head}${why ? `<div style="border-left:4px solid #b42318;background:#fdecea;padding:8px 12px;margin:0 0 10px"><strong>Your earlier example for this question did not count.</strong> ${esc(why)} Please write a new example.</div>` : ""}<label class="f" for="ex">${isF ? "Your answer" : "Your example"}</label><textarea id="ex" maxlength="${isF ? 1000 : 2000}"${isF ? "" : ' placeholder="For example: I gave Devin the ticket to add input validation across 6 endpoints, reviewed the PR, fixed one test, and it took 1 hour instead of a day."'}></textarea><p class="hint">Type it in your own words; pasting is turned off. Do not include confidential content.</p><p class="err" id="xerr" role="alert"></p><div class="row"><button class="btn" id="sendx" type="button">Send</button>${isF ? '<button class="btn ghost" id="skip" type="button">Skip this</button>' : '<button class="btn ghost" id="lower" type="button">I do not have an example; change my answer</button>'}</div></div>`;
       noPaste($("ex"), $("xerr"));
       $("ex").focus();
       $("sendx").onclick = () => { const t = $("ex").value.trim(); if (t.length < 15) { $("xerr").textContent = "Add a little more detail."; $("ex").focus(); return; } reviewStep(step.q, t, isF); };
