@@ -102,6 +102,7 @@ def read_source(path: Path) -> dict[str, dict]:
     _, resp = tab(wb, "Responses")
     sid_key = next(k for k in resp[0] if "Submission ID" in k)
     status = {str(r[sid_key]): str(r.get("Status", "")) for r in resp if r.get(sid_key)}
+    answered = {str(r[sid_key]): r.get("Answered") for r in resp if r.get(sid_key)}
 
     hdr, rows = tab(wb, "Assessment")
     pairs = {}                       # level -> (needs, of), per person
@@ -131,6 +132,8 @@ def read_source(path: Path) -> dict[str, dict]:
                     per[level] = (got, of, need)
                     break
         latest[eid] = {"_when": when, "level": lv, "name": str(r.get("Level name") or ""),
+                       "flags": str(r.get("Flags") or "").strip(),
+                       "answered": answered.get(str(r.get("Submission ID") or "")),
                        "score": r.get("Score"), "next": r.get("Next level"),
                        "person": str(r.get("Name") or ""), "role": str(r.get("Team role") or ""),
                        "email": str(r.get("Email") or "").strip().lower(),
@@ -217,9 +220,18 @@ def main() -> int:
             # their row, but they did take the round and the flag says so.
             ws.cell(x, col[ADV], "Yes")
             took += 1
-            # `Completed (UTC)` is the date the card shows beside that flag, so
-            # it has to be the date of the round the flag names. Left alone it
-            # would still read November under a label saying "Advanced round".
+            # Everything on the card that DESCRIBES THE SUBMISSION has to come
+            # from the submission whose level is being shown, or the card
+            # contradicts itself. `Flags` is the one that bit: a reviewer flag
+            # raised on the first round sat beside a level the second round
+            # awarded, so somebody whose new answers raised nothing at all
+            # still read as "Same answer everywhere". It was wrong on 42 of
+            # the 91 people this round assessed. Blank clears it, which is the
+            # point - a flag the new round did not raise must not survive it.
+            if "Flags" in col:
+                ws.cell(x, col["Flags"], src["flags"])
+            if "Questions answered" in col and src["answered"] is not None:
+                ws.cell(x, col["Questions answered"], src["answered"])
             if "Completed (UTC)" in col and src["_when"]:
                 ws.cell(x, col["Completed (UTC)"], stamp(src["_when"]))
         if was not in BAND or src is None:
@@ -271,6 +283,10 @@ def main() -> int:
             if "Responded" in col:
                 ws.cell(x, col["Responded"], "Yes")
             ws.cell(x, col[ADV], "Yes")
+            if "Flags" in col:
+                ws.cell(x, col["Flags"], src["flags"])
+            if "Questions answered" in col and src["answered"] is not None:
+                ws.cell(x, col["Questions answered"], src["answered"])
             if "Completed (UTC)" in col and src["_when"]:
                 ws.cell(x, col["Completed (UTC)"], stamp(src["_when"]))
             for level, (got, of, need) in src["pairs"].items():
