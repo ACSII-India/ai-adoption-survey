@@ -225,6 +225,29 @@ def main() -> int:
         r.add("integrity", "every Individual row carries an Employee ID", None,
               f"{len(ids) - len(real)} blank - they cannot be joined to membership or the roster")
 
+    # A duplicate EMPLOYEE ID is the obvious case and the check above catches
+    # it. The one that actually happened is subtler: the survey issues a
+    # provisional id (PROB-ahon2) to somebody who is already on the dashboard
+    # under a real one (ACSIN-038), so a generator matching on the id alone
+    # writes the SAME PERSON TWICE, at two different levels, with two ids that
+    # are each unique. Nothing above would notice. Email is the one key both
+    # sides agree on, so it is what finds them.
+    mails = [(str(x.get("Email") or "").strip().lower(),
+              str(x.get("Employee ID") or "").strip() or str(x.get("Name") or "?"))
+             for x in ind_rows]
+    seen_mail: dict[str, list[str]] = {}
+    for m, who in mails:
+        if m:
+            seen_mail.setdefault(m, []).append(who)
+    dup_mail = sorted((m, ids) for m, ids in seen_mail.items() if len(ids) > 1)
+    r.add("integrity", "email addresses on Individual are unique", not dup_mail,
+          "" if not dup_mail else
+          f"{len(dup_mail)} shared: " + "; ".join(f"{m} = {', '.join(ids)}" for m, ids in dup_mail[:4]))
+    blank_mail = sum(1 for m, _ in mails if not m)
+    if blank_mail:
+        r.add("integrity", "every Individual row carries an email", None,
+              f"{blank_mail} blank - these rows cannot be checked for a duplicate person")
+
     known = set(real)
     pm = wb["Project membership"]
     pm_rows = rows_of(pm, headers(pm))

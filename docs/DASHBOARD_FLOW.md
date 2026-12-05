@@ -125,6 +125,38 @@ Ten people would have been removed from the dashboard who did not belong
 anywhere near a removal list. `build_workbook.py` does the join and the
 latest-per-person reduction itself; never shortcut it.
 
+### Who sat the round, and the flag that says so
+
+Rule 2 creates a reporting hole, and it is worth understanding before anybody
+reads a number off the page.
+
+`Responded` on the base workbook means **answered the first round**. The
+overlay does not touch it. So on its own it cannot separate:
+
+| | |
+|---|---|
+| someone shown at Level 4 because **this round confirmed it** with written evidence | |
+| someone shown at Level 4 because **nobody asked them again** | |
+
+On this cycle that was **20 people** - 16 at Level 4, 4 at Level 3 - out of the
+106 who were invited. They are indistinguishable from confirmed Level 4s, and
+they are the ones a manager most needs to find.
+
+`build_workbook.py` therefore writes a second column, **`Advanced round`**
+(Yes/No), set from whether the person has a submitted assessment in the source.
+The page reads it if present and ignores it if absent, so an earlier cycle's
+workbook still renders. Where it is present you get a chip on the person card,
+an honest label under the date, a line of prose, a `Earlier round` option in
+the status filter, and a column in the CSV export.
+
+`Completed (UTC)` is rewritten for anyone this round assessed, so the date
+under the label matches the round the label names.
+
+**Disqualified people read as `No`**, because they carry no confirmed level and
+never enter the merge. That is consistent with excluding them from the page,
+but it does mean "No" covers two different situations: did not sit it, and sat
+it and was disqualified. The admin AI check tab is where the second lives.
+
 ### Decisions taken 5 December, and why
 
 | Decision | Setting |
@@ -133,8 +165,9 @@ latest-per-person reduction itself; never shortcut it.
 | Disqualified people are not shown in the application; they stay in the admin AI check tab | `disqualified: exclude` |
 | **Declines are shown as they are** | no `--floor` |
 | Interns who submitted are added | 3 on this round |
+| Who sat the round is recorded, not inferred | `Advanced round` column |
 
-**On declines.** Twelve people scored lower on the new round than the level
+**On declines.** Fourteen people scored lower on the new round than the level
 they are shown at. The round is a harder test — written evidence judged against
 a rubric, rather than multiple choice — so the declines are real results, not
 noise.
@@ -143,7 +176,7 @@ A `--floor` option exists that would suppress them, and it was considered and
 **rejected**. The reason is worth recording, because it will come up again:
 **these are the people who need to be worked on.** A dashboard that quietly
 holds everyone at their best-ever level stops being a development tool and
-becomes a scoreboard that only goes one way. The twelve are the most useful
+becomes a scoreboard that only goes one way. The fourteen are the most useful
 rows on the page.
 
 What that costs, so nobody is surprised by it: these are named, visible
@@ -201,6 +234,16 @@ The third band is the reason it exists. The first two only repeat what the
 browser would have said, in front of whoever opened the page. The third catches
 workbooks that **render beautifully and are wrong**.
 
+> **It checks duplicate emails as well as duplicate Employee IDs**, and the
+> difference matters. The survey issues a provisional id — `PROB-ahon2` — to
+> somebody who has no Employee ID on file, while the same person may already be
+> on the dashboard under a real one, `ACSIN-038`. A generator matching on the id
+> alone then writes **the same person twice, at two different levels**, with two
+> ids that are each perfectly unique. That happened on this cycle, three times,
+> and the id check saw nothing wrong. Email is the one key both sides agree on.
+> `build_workbook.py` matches on it, and the validator refuses a file that
+> still carries a duplicate.
+
 ---
 
 ## 6. What the page gained
@@ -210,7 +253,7 @@ KPIs showing how many people are above Proficient, which opens a dialog
 listing them.
 
 It is not a list on the dashboard. The people above Level 4 are few — seven of
-141 — and seven names sitting above the charts reads as a leaderboard rather
+138 — and seven names sitting above the charts reads as a leaderboard rather
 than as a finding. The medallion states that the group exists and how big it
 is; seeing who is in it is a deliberate click. It hides itself entirely when
 nobody in the current filter is above the threshold, which is also what happens
@@ -224,7 +267,7 @@ if the scale is re-cut.
 ## 7. Standing cautions
 
 **PII.** The workbook names every assessed person with their level and score —
-141 rows — and `mis-dashboard` is an Internal repository. The nginx gate
+138 rows — and `mis-dashboard` is an Internal repository. The nginx gate
 protects the URL, not the repository.
 
 **Everything in `Inputs/` ships.** `.dockerignore` excludes nothing there and

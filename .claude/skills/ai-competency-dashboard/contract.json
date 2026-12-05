@@ -6,7 +6,7 @@
     "documentation cannot drift from each other. If the page changes, change this",
     "and raise `version` - do not let a cycle discover it at render time."
   ],
-  "version": 1,
+  "version": 2,
   "source_of_truth": "ai-competency/ai-competency.js",
 
   "required_sheets": {
@@ -31,6 +31,26 @@
     "failure."
   ],
   "optional_sheets": ["Read me & parameters", "Answers", "Data quality"],
+
+  "_optional_columns_comment": [
+    "Columns the page uses if present and ignores if absent, so a workbook from",
+    "an earlier cycle still renders. Never promote one of these into",
+    "required_sheets without checking what it breaks for the cycles behind it."
+  ],
+  "optional_columns": {
+    "Individual": {
+      "Advanced round": [
+        "Yes/No. Did this person sit the round this workbook overlays?",
+        "'Responded' answers a different question - it means they answered the",
+        "FIRST round - so without this column a person left at Level 4 because",
+        "nobody asked them again looks identical to one who confirmed Level 4",
+        "with written evidence. Written by build_workbook.py."
+      ],
+      "Gap to Level {n}": [
+        "See dynamic_rules.optional_gap_column."
+      ]
+    }
+  },
 
   "dynamic_rules": {
     "_comment": [
@@ -66,6 +86,7 @@
       "which is exactly why they belong in an offline gate."
     ],
     "unique_employee_id": "Individual: no duplicate Employee IDs",
+    "unique_email": "Individual: no duplicate email addresses. Catches the same PERSON twice under two different Employee IDs - a real id and a provisional PROB- one - which the id check cannot see because both ids are unique.",
     "membership_known": "Project membership: every Employee ID appears on Individual",
     "level_in_ladder": "Individual: every non-blank Level is a level the ladder declares",
     "level_pairs_consistent": "Individual: a person at level N must have 'L{N} reached' truthy for N above the ladder floor"

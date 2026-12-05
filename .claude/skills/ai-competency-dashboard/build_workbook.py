@@ -28,6 +28,15 @@ and none. So:
     never Test, Inactive, Superseded or Reopened;
   * then keep the LATEST submission per person.
 
+WHAT THE FLAG IS FOR
+--------------------
+`Responded` on the base workbook means "answered the FIRST round", and this
+overlay leaves it alone. So it cannot tell you whether a person's level was
+confirmed by this round or merely left where the earlier one put it. The
+merge writes a second column, `Advanced round` (Yes/No), which can. The page
+reads it if it is there and ignores it if it is not, so an earlier cycle's
+workbook still renders.
+
 NEVER RE-SCORES ANYBODY. Levels, scores and the evidence rubric are decided by
 the survey's own assessment engine. This moves numbers from one workbook to
 another and recomputes group rollups from them, nothing else.
@@ -81,6 +90,12 @@ def ival(v):
         return None
 
 
+def stamp(iso: str) -> str:
+    """'2026-12-05T16:07:28.959Z' -> '2026-12-05 16:07', the base's own format."""
+    t = str(iso or "").strip()
+    return f"{t[:10]} {t[11:16]}" if len(t) >= 16 and t[10] in "T " else t
+
+
 def read_source(path: Path) -> dict[str, dict]:
     """Latest SUBMITTED assessment per person."""
     wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
@@ -118,6 +133,7 @@ def read_source(path: Path) -> dict[str, dict]:
         latest[eid] = {"_when": when, "level": lv, "name": str(r.get("Level name") or ""),
                        "score": r.get("Score"), "next": r.get("Next level"),
                        "person": str(r.get("Name") or ""), "role": str(r.get("Team role") or ""),
+                       "email": str(r.get("Email") or "").strip().lower(),
                        "pairs": per}
     wb.close()
     return latest
@@ -161,16 +177,51 @@ def main() -> int:
                 for x in range(2, ws.max_row + 1):      # blank, not a guess
                     ws.cell(x, col[h], "")
 
+    # ---- the flag that separates this round from the one before ----------
+    # `Responded` means "answered the FIRST round", and the overlay must not
+    # touch it. Without a second flag, a person shown at Level 4 because this
+    # round confirmed it with written evidence is indistinguishable from one
+    # shown at Level 4 because nobody asked them again - and the second is the
+    # person a manager needs to find. Default No; the merge below says Yes.
+    ADV = "Advanced round"
+    if ADV not in col:
+        ws.cell(1, ws.max_column + 1, ADV)
+        col[ADV] = ws.max_column
+    for x in range(2, ws.max_row + 1):
+        ws.cell(x, col[ADV], "No")
+
     # ---- the merge -------------------------------------------------------
-    moved, kept, updated, declines = [], 0, 0, []
-    seen = set()
+    # Employee ID alone is not an identity. The survey issues a provisional id
+    # to anybody without one yet - PROB-ahon2 - while the same person may
+    # already be on the dashboard under a real one. Matching on the id alone
+    # added three duplicate rows on the Dec 2026 run: the same person twice,
+    # once per identifier, at two different levels. Email is the one key both
+    # sides agree on, so it is the fallback.
+    by_email = {r["email"]: r for r in new.values() if r.get("email")}
+
+    moved, kept, updated, declines, took = [], 0, 0, [], 0
+    seen, matched_emails = set(), set()
     for x in range(2, ws.max_row + 1):
         eid = str(ws.cell(x, col["Employee ID"]).value or "").strip()
         if not eid:
             continue
         seen.add(eid)
         was = ival(ws.cell(x, col["Level"]).value)
-        src = new.get(eid)
+        mail = str(ws.cell(x, col["Email"]).value or "").strip().lower() if "Email" in col else ""
+        src = new.get(eid) or (by_email.get(mail) if mail else None)
+        if src and src.get("email"):
+            matched_emails.add(src["email"])
+        if src is not None:
+            # They sat it. Whether their level moved is a separate question:
+            # somebody at Level 2 who answered is still outside BAND and keeps
+            # their row, but they did take the round and the flag says so.
+            ws.cell(x, col[ADV], "Yes")
+            took += 1
+            # `Completed (UTC)` is the date the card shows beside that flag, so
+            # it has to be the date of the round the flag names. Left alone it
+            # would still read November under a label saying "Advanced round".
+            if "Completed (UTC)" in col and src["_when"]:
+                ws.cell(x, col["Completed (UTC)"], stamp(src["_when"]))
         if was not in BAND or src is None:
             kept += 1
             continue
@@ -208,7 +259,7 @@ def main() -> int:
     added = []
     if not a.no_add_new:
         for eid, src in sorted(new.items()):
-            if eid in seen:
+            if eid in seen or (src.get("email") and src["email"] in matched_emails):
                 continue
             x = ws.max_row + 1
             ws.cell(x, col["Employee ID"], eid)
@@ -219,6 +270,9 @@ def main() -> int:
             ws.cell(x, col["Score"], src["score"])
             if "Responded" in col:
                 ws.cell(x, col["Responded"], "Yes")
+            ws.cell(x, col[ADV], "Yes")
+            if "Completed (UTC)" in col and src["_when"]:
+                ws.cell(x, col["Completed (UTC)"], stamp(src["_when"]))
             for level, (got, of, need) in src["pairs"].items():
                 if f"L{level} in place" in col:
                     ws.cell(x, col[f"L{level} in place"], f"{got} of {of} (needs {need})")
@@ -264,6 +318,8 @@ def main() -> int:
     rewrite_membership(wb, by_id)
     rewrite_project_team(wb, by_id, top, ladder)
 
+    print(f"  took the advanced round: {took + len(added)}"
+          f"  ({took} already on the base, {len(added)} new)")
     print(f"  updated from the round : {updated}")
     print(f"  kept as they are       : {kept}")
     print(f"  added (not on the base): {len(added)}  {[e for e, _, _ in added]}")
