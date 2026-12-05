@@ -1,0 +1,101 @@
+{
+  "_comment": [
+    "Copy to cycles/<cycle>.json and edit. One file per cycle, kept, so a later",
+    "question about how a quarter's numbers were produced is answered by reading",
+    "a file rather than by reconstructing a conversation.",
+    "",
+    "Values below are the Dec 2026 cycle, the first one to carry Levels 5-7.",
+    "Paths are absolute because the two repositories sit side by side and the",
+    "skill is run from either."
+  ],
+
+  "cycle": {
+    "name": "Baseline 2026",
+    "quarter": "2026-Q4",
+    "note": "Levels 1-4 came from the Microsoft Forms round and are unchanged. Levels 5-7 are new this cycle, from the subjective 20-question round."
+  },
+
+  "source": {
+    "results": "/home/sdj29/PROJECTS/ai-adoption-survey/backup/render-results-latest.xlsx",
+    "results_tab": "Assessment",
+    "status_column": "Status",
+    "count_only": ["Submitted"],
+    "_comment": [
+      "The survey admin page's 'Download Excel file'. The Assessment tab already",
+      "carries judged levels - the rule engine and the 4-check rubric have run.",
+      "NEVER re-score here. Rows that are Test, Inactive, Superseded or Reopened",
+      "are not submissions and must not reach the workbook.",
+      "",
+      "Dec 2026 measured: 111 rows -> 90 Submitted, 12 Inactive, 6 Test,",
+      "3 Superseded."
+    ]
+  },
+
+  "roster": {
+    "employee_master": "/home/sdj29/PROJECTS/ai-adoption-survey/backup/ACSII_Role-wise_Employee_List.xlsx",
+    "pmo_sheet": "auto-newest",
+    "_comment": [
+      "'auto-newest' picks the latest PMO_Mastersheet_<stamp>.xlsx from",
+      "mis-dashboard/docs. This is a LIVE dependency: regenerating also refreshes",
+      "roster, project and BU attribution, so figures can move for reasons that",
+      "have nothing to do with the assessment. Pin an exact filename when a cycle",
+      "must be reproducible against the roster of the day."
+    ]
+  },
+
+  "population": {
+    "non_submitters": "keep_existing",
+    "disqualified": "exclude",
+    "highlight_levels": [5, 6, 7],
+    "_comment": [
+      "DECIDED 2026-12-05 by Satish. Both settled, not defaults to revisit.",
+      "",
+      "non_submitters: keep_existing | mark_not_assessed | exclude",
+      "  SET TO keep_existing - people who did not submit stay at exactly the",
+      "  level the dashboard shows them at today. Nothing changes for them.",
+      "  Known consequence, accepted: once the ladder goes to 7, someone sitting",
+      "  at 4 reads as stuck rather than un-assessed. Say which when presenting.",
+      "",
+      "disqualified: show_as_disqualified | revert_to_previous | exclude",
+      "  SET TO exclude - disqualified people are NOT shown anywhere in the",
+      "  application. They live only in the admin section, under the AI check",
+      "  tab. Dec 2026 had 10. Excluding them changes denominators, so a group",
+      "  percentage is over the people shown, not over everyone who submitted.",
+      "",
+      "highlight_levels: the levels called out in the page's highlight section.",
+      "  Dec 2026 confirmed: 7 people at Level 5, 2 at Level 6, none at 7.",
+      "  NOTE this needs a PAGE change, not just a workbook one - see SKILL.md,",
+      "  'What is NOT in this skill'."
+    ]
+  },
+
+  "output": {
+    "workbook": "/home/sdj29/PROJECTS/mis-dashboard/ai-competency/Inputs/AI_Adoption_Assessment.xlsx",
+    "_comment": [
+      "Write STRAIGHT here. Never generate to the generator's default output path",
+      "and rename - see the stale-backup trap in SKILL.md. The filename is fixed:",
+      "ai-competency.js hardcodes it."
+    ]
+  },
+
+  "expect": {
+    "people": null,
+    "max_level": 7,
+    "_comment": [
+      "Passed to validate_workbook.py as --expect-people / --expect-max-level.",
+      "State what the cycle should produce BEFORE running it, so a silent change",
+      "in population or ladder depth fails loudly instead of publishing.",
+      "people: null means do not assert a count. Dec 2026 base is 138."
+    ]
+  },
+
+  "deploy": {
+    "local_container": "mis-frontend-local",
+    "commit_branch": "master",
+    "_comment": [
+      "The image bakes the workbook at build time - there is no live mount, so an",
+      "edit on disk changes nothing until the container is rebuilt AND recreated.",
+      "Production reads master only. Deploy the API before the UI."
+    ]
+  }
+}

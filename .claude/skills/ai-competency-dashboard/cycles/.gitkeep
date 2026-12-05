@@ -1,0 +1,4 @@
+One config per cycle lives here (2026-Q4.json, 2027-Q1.json, ...).
+Copy ../config.example.json, edit, and keep it: a later question about how a
+quarter's figures were produced is then answered by reading a file rather than
+by reconstructing a conversation.

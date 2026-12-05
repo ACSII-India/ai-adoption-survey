@@ -1,0 +1,78 @@
+{
+  "_comment": [
+    "The workbook interface the AI Competency dashboard reads. Transcribed from",
+    "ai-competency/ai-competency.js: REQUIRED (line 25) and buildModel() (line 112).",
+    "This file is the single machine-readable copy, so the validator and the",
+    "documentation cannot drift from each other. If the page changes, change this",
+    "and raise `version` - do not let a cycle discover it at render time."
+  ],
+  "version": 1,
+  "source_of_truth": "ai-competency/ai-competency.js",
+
+  "required_sheets": {
+    "Individual": [
+      "Employee ID", "Name", "Email", "Role group", "Responded", "Form used",
+      "Questions answered", "Level", "Score", "Next level",
+      "Practices still needed for next level", "Closest practices to add",
+      "Shared practices in place %", "Flags", "Project names",
+      "Reporting manager", "Business unit", "Job title", "Completed (UTC)"
+    ],
+    "Role": ["Role group", "Members", "Responded", "Reliability"],
+    "Project team": ["Project name", "Members", "Responded", "Reliability"],
+    "Business unit": ["Business unit", "Members", "Responded", "Reliability"],
+    "Level ladder": ["Role group", "Level", "Level name"],
+    "Practice by role": ["Role group", "Questionnaire", "Practice", "% in place"],
+    "Project membership": ["Employee ID", "Project name"]
+  },
+
+  "_optional_sheets_comment": [
+    "The page never validates these, but every cycle so far has written them and",
+    "the Read me tab is what a reader opens first. Absence is a warning, not a",
+    "failure."
+  ],
+  "optional_sheets": ["Read me & parameters", "Answers", "Data quality"],
+
+  "dynamic_rules": {
+    "_comment": [
+      "These are the checks buildModel() makes AFTER the column check passes.",
+      "They are the ones that bite, because a workbook can carry every required",
+      "column and still refuse to render."
+    ],
+    "levels_from": {
+      "sheet": "Level ladder",
+      "prefer_role_group": "All",
+      "note": "Rows whose 'Role group' is 'All' define the ladder. If there are none, every row is used. A level must be a whole number."
+    },
+    "per_level_columns": {
+      "sheet": "Individual",
+      "applies_to": "every level in the ladder ABOVE the lowest",
+      "columns": ["L{level} in place", "L{level} reached"],
+      "note": "This is the rule that makes adding Levels 5-7 a workbook change and not a page change. The page renders whatever the ladder declares, so long as these pairs exist."
+    },
+    "non_empty": {
+      "sheet": "Individual",
+      "note": "At least one person, or the page reports an empty dataset."
+    },
+    "optional_gap_column": {
+      "sheet": "Individual",
+      "pattern": "Gap to Level {n}",
+      "note": "Optional. Drives the 'gap to level N' view. Rename it when the ladder's top moves, or it silently keeps pointing at the old target."
+    }
+  },
+
+  "integrity_checks": {
+    "_comment": [
+      "Not enforced by the page - it will render happily with any of these wrong,",
+      "which is exactly why they belong in an offline gate."
+    ],
+    "unique_employee_id": "Individual: no duplicate Employee IDs",
+    "membership_known": "Project membership: every Employee ID appears on Individual",
+    "level_in_ladder": "Individual: every non-blank Level is a level the ladder declares",
+    "level_pairs_consistent": "Individual: a person at level N must have 'L{N} reached' truthy for N above the ladder floor"
+  },
+
+  "level_colours": {
+    "_comment": "The page carries 8 hues: index 0 is grey for 'not reached', 1-7 are levels. A ladder above Level 7 falls back to a generated hue and will not match the designed palette.",
+    "max_designed_level": 7
+  }
+}

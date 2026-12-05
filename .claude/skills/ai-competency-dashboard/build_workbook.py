@@ -1,0 +1,394 @@
+#!/usr/bin/env python3
+"""Merge an assessed survey round into the dashboard workbook.
+
+Stage 2 of the skill. Takes the workbook the dashboard reads today as the BASE,
+overlays the levels a new round confirmed, and writes a workbook carrying both.
+
+THE MERGE RULE
+--------------
+Per person, in this order:
+
+  * on the dashboard at Level 3 or 4 AND has a submission -> take the new level
+  * anybody else                                          -> keep what is shown
+  * submitted but not on the dashboard                    -> added (--add-new)
+
+That is deliberately narrow. The round invited people already assessed at
+Level 3 or 4; someone below that was never asked, so their row must not move.
+Leaving them alone is what makes the dashboard "the same except where the new
+round says otherwise".
+
+WHAT COUNTS AS A SUBMISSION
+---------------------------
+The source carries one row per SUBMISSION, not per person, and people retake.
+Reading it as a person list double-counts: on the Dec 2026 file that read 105
+rows as 105 people and reported 10 disqualified, when the truth was 90 people
+and none. So:
+
+  * join Assessment to Responses on Submission ID and keep only `Submitted` -
+    never Test, Inactive, Superseded or Reopened;
+  * then keep the LATEST submission per person.
+
+NEVER RE-SCORES ANYBODY. Levels, scores and the evidence rubric are decided by
+the survey's own assessment engine. This moves numbers from one workbook to
+another and recomputes group rollups from them, nothing else.
+
+USAGE
+    python3 build_workbook.py --base <current.xlsx> --source <results.xlsx>
+                              --out <workbook.xlsx> [--max-level 7]
+                              [--floor] [--no-add-new] [--dry-run]
+
+    --floor      a person can only move UP. Suppresses every decline.
+                 Off by default: the round is a harder test than the one before
+                 it, so declines are real results, and hiding them by default
+                 would be a reporting decision taken by a script.
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import shutil
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+try:
+    import openpyxl
+except ImportError:
+    print("openpyxl is required: pip install openpyxl", file=sys.stderr)
+    raise SystemExit(2) from None
+
+#: "L5 (needs 2 of 4)" -> level 5, needs 2, of 4.
+LCOL = re.compile(r"^L(\d+)\s*\(needs\s*(\d+)\s*of\s*(\d+)\)\s*$")
+BAND = (3, 4)          #: the levels this round invited. Nobody else moves.
+
+
+def tab(wb, name):
+    rows = list(wb[name].iter_rows(values_only=True))
+    hdr = [str(c).strip() if c is not None else "" for c in rows[0]]
+    out = []
+    for r in rows[1:]:
+        if not any(v not in (None, "") for v in r):
+            continue
+        out.append({h: (r[i] if i < len(r) else None) for i, h in enumerate(hdr) if h})
+    return hdr, out
+
+
+def ival(v):
+    try:
+        f = float(str(v).strip())
+        return int(f) if f == int(f) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def read_source(path: Path) -> dict[str, dict]:
+    """Latest SUBMITTED assessment per person."""
+    wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+    _, resp = tab(wb, "Responses")
+    sid_key = next(k for k in resp[0] if "Submission ID" in k)
+    status = {str(r[sid_key]): str(r.get("Status", "")) for r in resp if r.get(sid_key)}
+
+    hdr, rows = tab(wb, "Assessment")
+    pairs = {}                       # level -> (needs, of), per person
+    for h in hdr:
+        m = LCOL.match(h or "")
+        if m:
+            pairs.setdefault(int(m.group(1)), []).append((h, int(m.group(2)), int(m.group(3))))
+
+    latest: dict[str, dict] = {}
+    for r in rows:
+        eid = str(r.get("Employee ID") or "").strip()
+        if not eid:
+            continue
+        if status.get(str(r.get("Submission ID") or "")) != "Submitted":
+            continue
+        when = str(r.get("Submitted at (UTC)") or "")
+        if eid in latest and when <= latest[eid]["_when"]:
+            continue
+        lv = ival(r.get("Confirmed level"))
+        if lv is None:               # disqualified rows carry no level
+            continue
+        per = {}
+        for level, cands in pairs.items():
+            for col, need, of in cands:
+                got = ival(r.get(col))
+                if got is not None:  # the set that applies to this person's form
+                    per[level] = (got, of, need)
+                    break
+        latest[eid] = {"_when": when, "level": lv, "name": str(r.get("Level name") or ""),
+                       "score": r.get("Score"), "next": r.get("Next level"),
+                       "person": str(r.get("Name") or ""), "role": str(r.get("Team role") or ""),
+                       "pairs": per}
+    wb.close()
+    return latest
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--base", type=Path, required=True)
+    ap.add_argument("--source", type=Path, required=True)
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--max-level", type=int, default=7)
+    ap.add_argument("--floor", action="store_true", help="suppress declines; people may only move up")
+    ap.add_argument("--no-add-new", action="store_true", help="do not add submitters absent from the base")
+    ap.add_argument("--dry-run", action="store_true", help="report the merge, write nothing")
+    a = ap.parse_args()
+
+    new = read_source(a.source)
+    print(f"source : {len(new)} people with a submitted assessment")
+
+    wb = openpyxl.load_workbook(a.base)
+    ws = wb["Individual"]
+    hdr = [str(c.value).strip() if c.value is not None else "" for c in ws[1]]
+    col = {h: i + 1 for i, h in enumerate(hdr) if h}
+
+    # ---- add the L{n} column pairs the contract needs -------------------
+    names = {}                       # level -> level name, for the ladder
+    for r in new.values():
+        names.setdefault(r["level"], r["name"])
+    base_levels = sorted({ival(ws.cell(x, col["Level"]).value) for x in range(2, ws.max_row + 1)}
+                         - {None})
+    top = max([a.max_level] + list(names) + base_levels)
+    for lv in range(1, top + 1):
+        for suffix in ("in place", "reached"):
+            h = f"L{lv} {suffix}"
+            if h not in col:
+                ws.cell(1, ws.max_column + 1, h)
+                col[h] = ws.max_column
+                for x in range(2, ws.max_row + 1):      # blank, not a guess
+                    ws.cell(x, col[h], "")
+
+    # ---- the merge -------------------------------------------------------
+    moved, kept, updated, declines = [], 0, 0, []
+    seen = set()
+    for x in range(2, ws.max_row + 1):
+        eid = str(ws.cell(x, col["Employee ID"]).value or "").strip()
+        if not eid:
+            continue
+        seen.add(eid)
+        was = ival(ws.cell(x, col["Level"]).value)
+        src = new.get(eid)
+        if was not in BAND or src is None:
+            kept += 1
+            continue
+        lv = src["level"]
+        if a.floor and was is not None and lv < was:
+            kept += 1
+            declines.append((eid, src["person"], was, lv, "suppressed by --floor"))
+            continue
+        updated += 1
+        if was is not None and lv != was:
+            moved.append((eid, src["person"], was, lv))
+            if lv < was:
+                declines.append((eid, src["person"], was, lv, "applied"))
+        ws.cell(x, col["Level"], lv)
+        ws.cell(x, col["Level name"], src["name"])
+        if src["score"] is not None:
+            ws.cell(x, col["Score"], src["score"])
+        if "Next level" in col:
+            ws.cell(x, col["Next level"], src["next"])
+        # "Gap to Level N" counts practices still missing for level N, and was
+        # computed by the ROUND BEFORE this one. For anybody this round moved it
+        # is now stale, and a stale gap reads as fact on the person card. Where
+        # the new level settles it - at or above the target, the gap is zero -
+        # say so; otherwise blank it, which the page renders as a dash. Blank is
+        # honest about not knowing; the old number is not.
+        for gcol in [h for h in col if re.fullmatch(r"Gap to Level \d+", h)]:
+            target = int(gcol.rsplit(" ", 1)[1])
+            ws.cell(x, col[gcol], 0 if lv >= target else "")
+        for level, (got, of, need) in src["pairs"].items():
+            if f"L{level} in place" in col:
+                ws.cell(x, col[f"L{level} in place"], f"{got} of {of} (needs {need})")
+                ws.cell(x, col[f"L{level} reached"], "Yes" if got >= need else "No")
+
+    # ---- people the round assessed who are not on the dashboard ----------
+    added = []
+    if not a.no_add_new:
+        for eid, src in sorted(new.items()):
+            if eid in seen:
+                continue
+            x = ws.max_row + 1
+            ws.cell(x, col["Employee ID"], eid)
+            ws.cell(x, col["Name"], src["person"])
+            ws.cell(x, col["Role group"], src["role"])
+            ws.cell(x, col["Level"], src["level"])
+            ws.cell(x, col["Level name"], src["name"])
+            ws.cell(x, col["Score"], src["score"])
+            if "Responded" in col:
+                ws.cell(x, col["Responded"], "Yes")
+            for level, (got, of, need) in src["pairs"].items():
+                if f"L{level} in place" in col:
+                    ws.cell(x, col[f"L{level} in place"], f"{got} of {of} (needs {need})")
+                    ws.cell(x, col[f"L{level} reached"], "Yes" if got >= need else "No")
+            added.append((eid, src["person"], src["level"]))
+
+    # ---- rollups, recomputed from the merged Individual sheet -------------
+    people = []
+    for x in range(2, ws.max_row + 1):
+        eid = str(ws.cell(x, col["Employee ID"]).value or "").strip()
+        if not eid:
+            continue
+        people.append({
+            "id": eid,
+            "level": ival(ws.cell(x, col["Level"]).value),
+            "score": ws.cell(x, col["Score"]).value,
+            "role": str(ws.cell(x, col["Role group"]).value or ""),
+            "bu": str(ws.cell(x, col["Business unit"]).value or "") if "Business unit" in col else "",
+        })
+    by_id = {p["id"]: p for p in people}
+    ladder = {lv: names.get(lv, "") for lv in range(0, top + 1)}
+    for x in range(2, wb["Level ladder"].max_row + 1):
+        lv = ival(wb["Level ladder"].cell(x, 2).value)
+        nm = wb["Level ladder"].cell(x, 3).value
+        if lv is not None and not ladder.get(lv):
+            ladder[lv] = str(nm or f"Level {lv}")
+    for lv in ladder:
+        ladder[lv] = ladder[lv] or f"Level {lv}"
+
+    rewrite_ladder(wb, ladder, people, top)
+    rewrite_group(wb, "Role", "Role group", lambda p: [p["role"]], people, top, ladder)
+    rewrite_group(wb, "Business unit", "Business unit", lambda p: [p["bu"]], people, top, ladder)
+    rewrite_membership(wb, by_id)
+    rewrite_project_team(wb, by_id, top, ladder)
+
+    print(f"  updated from the round : {updated}")
+    print(f"  kept as they are       : {kept}")
+    print(f"  added (not on the base): {len(added)}  {[e for e, _, _ in added]}")
+    print(f"  people who moved       : {len(moved)}  (up {sum(1 for m in moved if m[3] > m[2])},"
+          f" down {sum(1 for m in moved if m[3] < m[2])})")
+    dist = Counter(p["level"] for p in people)
+    print("  level distribution     :",
+          {k: dist[k] for k in sorted(dist, key=lambda v: (v is None, v))})
+    if declines:
+        word = "SUPPRESSED" if a.floor else "APPLIED"
+        print(f"\n  declines ({word}):")
+        for eid, nm, was, now, how in sorted(declines, key=lambda d: d[2] - d[3], reverse=True):
+            print(f"    {eid:12}{nm:26}{was} -> {now}")
+    high = sorted([p for p in people if (p["level"] or 0) >= 5], key=lambda p: -p["level"])
+    print(f"\n  at Level 5 or above    : {len(high)}")
+
+    if a.dry_run:
+        print("\n  DRY RUN - nothing written.")
+        return 0
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(a.out)
+    print(f"\n  written: {a.out}")
+    print("  now run validate_workbook.py against it before publishing.")
+    return 0
+
+
+def band_cols(top: int) -> list[str]:
+    return [f"At L{i}" for i in range(0, top + 1)]
+
+
+def group_stats(members: list[dict], top: int, ladder: dict) -> dict:
+    """Level counts and the group level, from the rule book: a group is at the
+    highest level at least half of it has reached."""
+    lv = [m["level"] for m in members if m["level"] is not None]
+    out = {f"At L{i}": sum(1 for v in lv if v == i) for i in range(0, top + 1)}
+    out["Members"] = len(members)
+    out["Responded"] = len(lv)
+    sc = [float(m["score"]) for m in members
+          if m["score"] not in (None, "") and str(m["score"]).replace(".", "", 1).isdigit()]
+    out["Average score"] = round(sum(sc) / len(sc), 2) if sc else None
+    out["Lowest level"] = min(lv) if lv else None
+    out["Highest level"] = max(lv) if lv else None
+    team = None
+    for i in range(top, -1, -1):
+        if lv and sum(1 for v in lv if v >= i) >= len(lv) / 2:
+            team = i
+            break
+    out["Team level"] = team
+    out["Team level name"] = ladder.get(team, "") if team is not None else ""
+    out["% at Level 3+"] = round(sum(1 for v in lv if v >= 3) / len(lv), 4) if lv else None
+    out["% at Level 4"] = round(sum(1 for v in lv if v == 4) / len(lv), 4) if lv else None
+    out["% at Level 5+"] = round(sum(1 for v in lv if v >= 5) / len(lv), 4) if lv else None
+    return out
+
+
+def ensure_cols(ws, wanted: list[str]) -> dict:
+    hdr = [str(c.value).strip() if c.value is not None else "" for c in ws[1]]
+    col = {h: i + 1 for i, h in enumerate(hdr) if h}
+    for w in wanted:
+        if w not in col:
+            ws.cell(1, ws.max_column + 1, w)
+            col[w] = ws.max_column
+    return col
+
+
+def rewrite_ladder(wb, ladder: dict, people: list[dict], top: int) -> None:
+    ws = wb["Level ladder"]
+    hdr = [str(c.value).strip() if c.value is not None else "" for c in ws[1]]
+    groups = defaultdict(list)
+    for p in people:
+        groups[p["role"] or "(none)"].append(p)
+    ws.delete_rows(2, ws.max_row)
+    x = 2
+    for name, members in [("All", people)] + sorted(groups.items()):
+        lv = [m["level"] for m in members if m["level"] is not None]
+        for i in range(0, top + 1):
+            n = sum(1 for v in lv if v == i)
+            row = {"Role group": name, "Level": i, "Level name": ladder.get(i, f"Level {i}"),
+                   "Respondents": len(lv), "At this level": n,
+                   "% at this level": (n / len(lv)) if lv else 0}
+            for j, h in enumerate(hdr, start=1):
+                if h in row:
+                    ws.cell(x, j, row[h])
+            x += 1
+
+
+def rewrite_group(wb, sheet: str, key: str, keys_of, people: list[dict], top: int, ladder: dict) -> None:
+    ws = wb[sheet]
+    col = ensure_cols(ws, band_cols(top) + ["% at Level 5+"])
+    groups = defaultdict(list)
+    for p in people:
+        for k in keys_of(p):
+            if k:
+                groups[k].append(p)
+    for x in range(2, ws.max_row + 1):
+        k = str(ws.cell(x, col[key]).value or "").strip()
+        if k not in groups:
+            continue
+        for h, v in group_stats(groups[k], top, ladder).items():
+            if h in col and h not in ("Members", "Responded"):
+                ws.cell(x, col[h], v)
+
+
+def rewrite_membership(wb, by_id: dict) -> None:
+    ws = wb["Project membership"]
+    col = ensure_cols(ws, [])
+    for x in range(2, ws.max_row + 1):
+        p = by_id.get(str(ws.cell(x, col["Employee ID"]).value or "").strip())
+        if not p:
+            continue
+        if "Level" in col:
+            ws.cell(x, col["Level"], p["level"])
+        if "Score" in col:
+            ws.cell(x, col["Score"], p["score"])
+
+
+def rewrite_project_team(wb, by_id: dict, top: int, ladder: dict) -> None:
+    """Project rollups come from Project membership, which is the only place
+    that says who is on what."""
+    pm = wb["Project membership"]
+    pcol = ensure_cols(pm, [])
+    teams = defaultdict(list)
+    for x in range(2, pm.max_row + 1):
+        name = str(pm.cell(x, pcol["Project name"]).value or "").strip()
+        p = by_id.get(str(pm.cell(x, pcol["Employee ID"]).value or "").strip())
+        if name and p:
+            teams[name].append(p)
+    ws = wb["Project team"]
+    col = ensure_cols(ws, band_cols(top) + ["% at Level 5+"])
+    for x in range(2, ws.max_row + 1):
+        k = str(ws.cell(x, col["Project name"]).value or "").strip()
+        if k not in teams:
+            continue
+        for h, v in group_stats(teams[k], top, ladder).items():
+            if h in col and h not in ("Members", "Responded"):
+                ws.cell(x, col[h], v)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
