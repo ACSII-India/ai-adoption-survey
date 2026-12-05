@@ -132,6 +132,8 @@ def main() -> int:
     ap.add_argument("--max-level", type=int, default=7)
     ap.add_argument("--floor", action="store_true", help="suppress declines; people may only move up")
     ap.add_argument("--no-add-new", action="store_true", help="do not add submitters absent from the base")
+    ap.add_argument("--roles-from", type=Path, default=None,
+                    help="parent roster (PMO_Mastersheet_V5.xlsx) to re-derive Role group from")
     ap.add_argument("--dry-run", action="store_true", help="report the merge, write nothing")
     a = ap.parse_args()
 
@@ -223,6 +225,16 @@ def main() -> int:
                     ws.cell(x, col[f"L{level} reached"], "Yes" if got >= need else "No")
             added.append((eid, src["person"], src["level"]))
 
+    # Roster corrections BEFORE the rollups, so a person who moves group is
+    # counted in the group they end up in.
+    if a.roles_from:
+        rg_moved, rg_held = resync_role_groups(wb, a.roles_from)
+        print(f"  role group from roster : {len(rg_moved)} moved, {len(rg_held)} held back")
+        for e, nm, cur, want, form in rg_moved:
+            print(f"      {e:12}{nm:26}{cur} -> {want}")
+        for e, nm, cur, want, form in rg_held:
+            print(f"      HELD {e:7}{nm:26}{cur} (roster says {want}, but answered the {form} form)")
+
     # ---- rollups, recomputed from the merged Individual sheet -------------
     people = []
     for x in range(2, ws.max_row + 1):
@@ -276,6 +288,70 @@ def main() -> int:
     print(f"\n  written: {a.out}")
     print("  now run validate_workbook.py against it before publishing.")
     return 0
+
+
+
+def resync_role_groups(wb, sheet_path: Path) -> list[tuple]:
+    """Re-derive Role group from the parent roster, where that is safe.
+
+    `Role group` is one of six QUESTIONNAIRE groups. The roster's `Role` is
+    free text - fifteen values on the Dec 2026 sheet - that maps into those
+    six. Copying one onto the other would wreck every role rollup, so the
+    mapping is learned from the workbook itself: for each roster Role, which
+    group do the people holding it actually sit in.
+
+    Two guards, because a correction here moves somebody between rollups:
+
+      * a roster Role is only trusted when at least 90% of the people holding
+        it agree on one group. `Domain Lead` splits evenly between Tech Lead
+        and QA / SDET and is genuinely ambiguous, so it is left alone.
+      * nobody is moved into a group whose QUESTIONNAIRE they did not answer.
+        A person the roster now calls a Developer, who answered the Tech Lead
+        form, keeps their Tech Lead practices and their Tech Lead group - the
+        roster being newer does not retrofit a different set of questions.
+
+    Moving somebody whose form now matches also clears `Own role form`, which
+    flagged them for having taken the wrong questionnaire when the fault was
+    in the roster.
+    """
+    import collections
+    wsx = openpyxl.load_workbook(sheet_path, data_only=True, read_only=True)["ACSII"]
+    rows = wsx.iter_rows(values_only=True)
+    hdr = list(next(rows))
+    je, jr = hdr.index("Employee ID"), hdr.index("Role")
+    roster = {str(r[je]).strip(): str(r[jr] or "").strip() for r in rows if r[je]}
+
+    ws = wb["Individual"]
+    H = [str(c.value).strip() if c.value is not None else "" for c in ws[1]]
+    C = {h: i + 1 for i, h in enumerate(H) if h}
+    seen = collections.defaultdict(collections.Counter)
+    for x in range(2, ws.max_row + 1):
+        e = str(ws.cell(x, C["Employee ID"]).value or "").strip()
+        if roster.get(e):
+            seen[roster[e]][str(ws.cell(x, C["Role group"]).value or "")] += 1
+    trusted = {}
+    for role, tally in seen.items():
+        total = sum(tally.values()); best, n = tally.most_common(1)[0]
+        if n / total >= 0.9:
+            trusted[role] = best
+
+    moved, held = [], []
+    for x in range(2, ws.max_row + 1):
+        e = str(ws.cell(x, C["Employee ID"]).value or "").strip()
+        cur = str(ws.cell(x, C["Role group"]).value or "")
+        want = trusted.get(roster.get(e, ""))
+        if not want or want == cur:
+            continue
+        form = str(ws.cell(x, C["Form used"]).value or "") if "Form used" in C else ""
+        name = str(ws.cell(x, C["Name"]).value or "")
+        if form and form != want:
+            held.append((e, name, cur, want, form))
+            continue
+        ws.cell(x, C["Role group"], want)
+        if "Own role form" in C:
+            ws.cell(x, C["Own role form"], "Yes")
+        moved.append((e, name, cur, want, form))
+    return moved, held
 
 
 def band_cols(top: int) -> list[str]:
