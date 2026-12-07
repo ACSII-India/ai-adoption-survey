@@ -140,6 +140,24 @@ if [ -n "$MIRROR_DIR" ]; then
   fi
 fi
 
+# Rolling off-project copy, always overwritten, never timestamped. This is the
+# one copy that does not live under a repository folder, so it survives a
+# "git clean -xdf" in either project. It holds PII (every person, level and
+# score) - mode 600, and never commit it. ROLLING_COPY="" switches it off.
+# Never fail the backup.
+ROLLING_COPY="${ROLLING_COPY-/home/sdj29/BACKUPS/ai-survey/survey-results-rolling.xlsx}"
+if [ -n "$ROLLING_COPY" ]; then
+  if mkdir -p "$(dirname "$ROLLING_COPY")" 2>/dev/null \
+     && cp "$file" "$ROLLING_COPY.tmp" 2>/dev/null \
+     && chmod 600 "$ROLLING_COPY.tmp" 2>/dev/null \
+     && mv -f "$ROLLING_COPY.tmp" "$ROLLING_COPY" 2>/dev/null; then
+    :
+  else
+    rm -f "$ROLLING_COPY.tmp" 2>/dev/null || true
+    log "ROLLING COPY failed to write $ROLLING_COPY"
+  fi
+fi
+
 # Keep the local surveyor copy (http://localhost:3100/admin, which reads this
 # file on every page load) showing the latest check-ins. It is a view only:
 # anything changed on that page is overwritten here by the next new download.
