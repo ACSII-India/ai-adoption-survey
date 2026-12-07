@@ -158,6 +158,12 @@ def main() -> int:
                          "band who sat the round anyway and whose assessed level should be "
                          "shown. Named one by one, never a blanket rule: the band exists so "
                          "that a round nobody asked you to sit cannot move your level.")
+    ap.add_argument("--not-invited", default="",
+                    help="comma-separated emails or Employee IDs who reached the invited "
+                         "band only AFTER the advanced round went out, so the link never "
+                         "reached them. Their `Advanced round` stays BLANK instead of "
+                         "\"No\": they did not decline a round, they were never asked. "
+                         "Named one by one, like --take-new.")
     ap.add_argument("--on-leave", default="",
                     help="comma-separated emails or Employee IDs of people who are away "
                          "and cannot respond (maternity, sabbatical, long sick leave). "
@@ -264,8 +270,10 @@ def main() -> int:
     by_email = {r["email"]: r for r in new.values() if r.get("email")}
 
     take_new = {t.strip().lower() for t in (a.take_new or "").split(",") if t.strip()}
+    not_invited = {t.strip().lower() for t in (a.not_invited or "").split(",") if t.strip()}
     promotions = []
     moved, kept, updated, declines, took, uninvited = [], 0, 0, [], 0, []
+    never_asked = []
     seen, matched_emails = set(), set()
     for x in range(2, ws.max_row + 1):
         eid = str(ws.cell(x, col["Employee ID"]).value or "").strip()
@@ -301,6 +309,16 @@ def main() -> int:
             # Invited, did not sit it. This is the only case the page calls
             # "carried forward", because it is the only one where a level was
             # put up for re-confirmation and did not get it.
+            #
+            # Unless they reached the band after the link went out. Somebody
+            # whose Level 3 was recorded a week into the advanced round was
+            # never sent it, so "did not sit it" would put them on a chase
+            # list for a round nobody asked them to take, and inflate the
+            # denominator of "x of 106" with people who never had the chance.
+            if eid.lower() in not_invited or (mail and mail in not_invited):
+                never_asked.append((eid, str(ws.cell(x, col["Name"]).value or ""), was))
+                kept += 1
+                continue
             ws.cell(x, col[ADV], "No")
             kept += 1
             continue
@@ -434,6 +452,11 @@ def main() -> int:
               "  (--take-new; they stay OUT of the invited-cohort count)")
         for e, nm, lv, newlv in sorted(promotions, key=lambda u: str(u[1])):
             print(f"      {e:<12} {nm:<26} Level {lv} -> {newlv}")
+    if never_asked:
+        print(f"  in the band but never asked: {len(never_asked)}"
+              "  (--not-invited; Advanced round left blank, not \"No\")")
+        for e, nm, lv in never_asked:
+            print(f"      {e:12}{nm:28}Level {lv}")
     if uninvited:
         print(f"  submitted but NOT INVITED: {len(uninvited)}  (row left untouched)")
         for e, nm, lv in sorted(uninvited, key=lambda u: -(u[2] or 0)):
