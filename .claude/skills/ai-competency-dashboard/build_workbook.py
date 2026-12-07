@@ -153,6 +153,11 @@ def main() -> int:
     ap.add_argument("--no-add-new", action="store_true", help="do not add submitters absent from the base")
     ap.add_argument("--roles-from", type=Path, default=None,
                     help="parent roster (PMO_Mastersheet_V5.xlsx) to re-derive Role group from")
+    ap.add_argument("--take-new", default="",
+                    help="comma-separated emails or Employee IDs of people BELOW the invited "
+                         "band who sat the round anyway and whose assessed level should be "
+                         "shown. Named one by one, never a blanket rule: the band exists so "
+                         "that a round nobody asked you to sit cannot move your level.")
     ap.add_argument("--on-leave", default="",
                     help="comma-separated emails or Employee IDs of people who are away "
                          "and cannot respond (maternity, sabbatical, long sick leave). "
@@ -258,6 +263,8 @@ def main() -> int:
     # sides agree on, so it is the fallback.
     by_email = {r["email"]: r for r in new.values() if r.get("email")}
 
+    take_new = {t.strip().lower() for t in (a.take_new or "").split(",") if t.strip()}
+    promotions = []
     moved, kept, updated, declines, took, uninvited = [], 0, 0, [], 0, []
     seen, matched_emails = set(), set()
     for x in range(2, ws.max_row + 1):
@@ -280,7 +287,12 @@ def main() -> int:
         # "Advanced round, 4 December" above a Level 1 from 26 November: three
         # fields from the new round and the one that matters from the old. The
         # whole row is left alone instead, and they are reported by name.
-        if was not in BAND:
+        # Named on --take-new: outside the band, sat the round anyway, and we
+        # have decided to show what it assessed. Balachander Srinivasalu was
+        # the case that prompted this - a Competency Lead shown at Level 2
+        # while holding written Level 4 evidence nobody was going to look at.
+        promoted = src is not None and (eid.lower() in take_new or (mail and mail in take_new))
+        if was not in BAND and not promoted:
             if src is not None:
                 uninvited.append((eid, src["person"], was))
             kept += 1
@@ -292,8 +304,15 @@ def main() -> int:
             ws.cell(x, col[ADV], "No")
             kept += 1
             continue
-        ws.cell(x, col[ADV], "Yes")
-        took += 1
+        if promoted and was not in BAND:
+            # ADV stays BLANK. They sat it, but they were never invited, and
+            # "103 of 106" counts the invited cohort's completion. Writing Yes
+            # here would quietly add them to the denominator and make the
+            # headline mean something else.
+            promotions.append((eid, src["person"], was, src["level"]))
+        else:
+            ws.cell(x, col[ADV], "Yes")
+            took += 1
         # Everything on the card that DESCRIBES THE SUBMISSION has to come from
         # the submission whose level is being shown, or the card contradicts
         # itself. `Flags` is the one that bit: a reviewer flag raised on the
@@ -410,6 +429,11 @@ def main() -> int:
     print(f"  took the advanced round: {took + len(added)}"
           f"  ({took} already on the base, {len(added)} new)")
     print(f"  invited, did not sit it: {invited_not_taken}  (level carried forward)")
+    if promotions:
+        print(f"  NOT INVITED, shown at the level the round assessed: {len(promotions)}"
+              "  (--take-new; they stay OUT of the invited-cohort count)")
+        for e, nm, lv, newlv in sorted(promotions, key=lambda u: str(u[1])):
+            print(f"      {e:<12} {nm:<26} Level {lv} -> {newlv}")
     if uninvited:
         print(f"  submitted but NOT INVITED: {len(uninvited)}  (row left untouched)")
         for e, nm, lv in sorted(uninvited, key=lambda u: -(u[2] or 0)):
