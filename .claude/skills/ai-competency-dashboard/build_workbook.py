@@ -153,6 +153,11 @@ def main() -> int:
     ap.add_argument("--no-add-new", action="store_true", help="do not add submitters absent from the base")
     ap.add_argument("--roles-from", type=Path, default=None,
                     help="parent roster (PMO_Mastersheet_V5.xlsx) to re-derive Role group from")
+    ap.add_argument("--on-leave", default="",
+                    help="comma-separated emails or Employee IDs of people who are away "
+                         "and cannot respond (maternity, sabbatical, long sick leave). "
+                         "They stay on the dashboard and in every count; they are only "
+                         "kept off the chase list, because chasing them is wrong.")
     ap.add_argument("--dry-run", action="store_true", help="report the merge, write nothing")
     a = ap.parse_args()
 
@@ -203,6 +208,46 @@ def main() -> int:
         col[ADV] = ws.max_column
     for x in range(2, ws.max_row + 1):
         ws.cell(x, col[ADV], "")
+
+    # ---- who is away, and so must not be chased --------------------------
+    # Somebody on maternity leave has not "failed to respond"; they are not
+    # there. They stay in the population and in every percentage - leaving
+    # them out would quietly flatter the response rate - but the chase list
+    # is a list of people to contact, and they do not belong on it.
+    LEAVE = "On leave"
+    away = {t.strip().lower() for t in (a.on_leave or "").split(",") if t.strip()}
+    if LEAVE not in col:
+        ws.cell(1, ws.max_column + 1, LEAVE)
+        col[LEAVE] = ws.max_column
+    marked = []
+    for x in range(2, ws.max_row + 1):
+        eid = str(ws.cell(x, col["Employee ID"]).value or "").strip()
+        mail = str(ws.cell(x, col["Email"]).value or "").strip().lower() if "Email" in col else ""
+        if away and (eid.lower() in away or mail in away):
+            ws.cell(x, col[LEAVE], "Yes")
+            marked.append(str(ws.cell(x, col["Name"]).value or eid))
+        else:
+            ws.cell(x, col[LEAVE], "")
+    if away:
+        known = set()
+        for x in range(2, ws.max_row + 1):
+            for c in ("Employee ID", "Email"):
+                if c in col:
+                    v = str(ws.cell(x, col[c]).value or "").strip().lower()
+                    if v:
+                        known.add(v)
+        unmatched = sorted(away - known)
+    else:
+        unmatched = []
+    if marked:
+        print(f"  on leave, kept off the chase list: {len(marked)}")
+        for nm in sorted(marked):
+            print(f"      {nm}")
+    if unmatched:
+        # Naming somebody who is not on the dashboard is almost always a typo,
+        # and a silent miss would leave them being chased anyway.
+        print(f"  --on-leave named {len(unmatched)} nobody on the dashboard matches: "
+              + ", ".join(unmatched))
 
     # ---- the merge -------------------------------------------------------
     # Employee ID alone is not an identity. The survey issues a provisional id
