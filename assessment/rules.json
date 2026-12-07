@@ -38,7 +38,8 @@
     "similarAt": 0.8,
     "sameTextAllowedFor": 2,
     "minWordsToCompare": 12,
-    "disqualifyWhen": { "sameTextForQuestions": 3, "copiedFromAnotherPerson": 1, "offTopicExamples": 3 }
+    "disqualifyWhen": { "sameTextForQuestions": 3, "copiedFromAnotherPerson": 1, "offTopicExamples": 3 },
+    "statedNonUseCountsAsOffTopic": false
   },
 
   "flags": {

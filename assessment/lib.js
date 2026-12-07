@@ -197,7 +197,13 @@ function decide(level, judgement) {
   // Not about the practice the question asks about (B6): never counts.
   const offTopic = judgement.relevant === false;
   if (offTopic) decision = "Does not meet";
-  return { decision, missing, shown, offTopic };
+  // Saying plainly "I have not done this" is not the same failure as writing
+  // about something else. Both fail to evidence the practice, so both are
+  // "Does not meet" - but only one is a reason to distrust the whole
+  // check-in. Mohit Waghela was disqualified on 6 Dec 2026 with "I have not
+  // used AI agent directly in a CI/CD pipeline" as his third strike.
+  const statesNonUse = judgement.statesNonUse === true;
+  return { decision, missing, shown, offTopic, statesNonUse };
 }
 
 // ---------- Part A: scoring ----------
@@ -256,8 +262,13 @@ function score(person, judgements, opts = {}) {
   if (dq.copiedFromAnotherPerson && nCopied >= dq.copiedFromAnotherPerson)
     reasons.push(`${nCopied === 1 ? "One example is" : `${nCopied} examples are`} the same as an example in another person's check-in (${practices.filter(p => p.copiedFrom).map(p => p.id).join(", ")}). Examples must describe your own work.`);
   const offTopic = practices.filter(p => p.decision && p.decision.offTopic);
-  if (dq.offTopicExamples && offTopic.length >= dq.offTopicExamples)
-    reasons.push(`${offTopic.length} examples are not about the practice their question asks about (${offTopic.map(p => p.id).join(", ")}).`);
+  // An honest "I do not do this" does not count towards disqualification
+  // unless rules.json says it should.
+  const countable = AC.statedNonUseCountsAsOffTopic
+    ? offTopic
+    : offTopic.filter(p => !(p.decision && p.decision.statesNonUse));
+  if (dq.offTopicExamples && countable.length >= dq.offTopicExamples)
+    reasons.push(`${countable.length} examples are not about the practice their question asks about (${countable.map(p => p.id).join(", ")}).`);
   const disqualified = reasons.length ? { reasons } : null;
 
   // For the surveyor and reviewers (names included; never shown to the person).
@@ -265,7 +276,10 @@ function score(person, judgements, opts = {}) {
   for (const g of groups) checks.push({ type: "Same text", questions: g, detail: `Same example text for ${g.length} questions: ${g.join(", ")}` });
   for (const p of practices.filter(x => x.copiedFrom)) checks.push({ type: "Copied", questions: [p.id], detail: `${p.id} is the same as ${p.copiedFrom.name} (${p.copiedFrom.empId}), ${p.copiedFrom.questionId}, submitted earlier` });
   for (const p of practices.filter(x => x.copiedBy.length)) checks.push({ type: "Copied by", questions: [p.id], detail: `${p.id} was later given by ${p.copiedBy.map(b => `${b.name} (${b.empId}), ${b.questionId}`).join("; ")}` });
-  for (const p of offTopic) checks.push({ type: "Not about the question", questions: [p.id], detail: `${p.id} ${p.useCase}: ${(p.judgement && p.judgement.relevanceNote) || "the example is about something else"}` });
+  for (const p of offTopic) checks.push({
+    type: (p.decision && p.decision.statesNonUse) ? "States they do not do this" : "Not about the question",
+    questions: [p.id],
+    detail: `${p.id} ${p.useCase}: ${(p.judgement && p.judgement.relevanceNote) || "the example is about something else"}` });
   for (const p of practices.filter(x => x.aiWritten)) checks.push({ type: "Possibly AI-written", questions: [p.id], detail: `${p.id}: ${p.aiWritten || "reads as generated text"}` });
 
   const ladder = mode => {

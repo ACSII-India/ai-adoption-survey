@@ -60,6 +60,7 @@ Read `assessment/RUBRIC.md` Part B once. For each `assessment/out/batches/batch-
   "lowerLevel": false,
   "relevant": true,
   "relevanceNote": "",
+  "statesNonUse": false,
   "aiWritten": { "likely": false, "signs": "" },
   "reason": "One plain sentence: what was shown and what was missing.",
   "improve": "Only when a check is false or lowerLevel is true: what to add, with one example sentence."
@@ -72,6 +73,17 @@ Judging rules (also apply every note in `RUBRIC.md` Part B5, which settles the b
 - `met: true` only when the text clearly shows the point. No credit for what the person probably meant, for length, or for tool names on their own. A general statement ("I use AI agents for everything") shows nothing.
 - Every `met: true` needs a `quote` of up to 15 words copied **exactly** (use `…` to join two parts). The script rejects quotes it cannot find in the text.
 - `relevant`, `relevanceNote` and `aiWritten` on **every** item, as `RUBRIC.md` B6 says: is the example about **this** question's practice, and does it read as generated text? `relevant: false` makes it Does not meet; `aiWritten` is a flag for the surveyor only. When `sameTextAlsoUsedFor` is not empty, the person pasted the same text for other questions: judge relevance strictly for each.
+- `statesNonUse: true` when the answer plainly says the person does **not** do
+  this - "I have not used AI in a CI/CD pipeline", "not applicable to my role",
+  "we do not do this yet". Set `relevant: false` as well, because it is still
+  not evidence of the practice, so it still cannot earn the level. The separate
+  flag exists because the two failures are not alike: writing about something
+  else gives no reason to trust the rest of the check-in, whereas saying
+  honestly that you do not do something is a straight answer and must not be
+  punished as though it were evasion. Mohit Waghela was disqualified on 6 Dec
+  2026 on exactly such a sentence, counted as his third off-topic example.
+  `rules.json` -> `answerChecks.statedNonUseCountsAsOffTopic` decides whether
+  these count towards disqualification; it is `false`.
 - `lowerLevel: true` when the example describes use clearly below the question's level: Level 5 only chat or one-off use; Level 6 only personal use; Level 7 a pilot or tool rollout without a redesigned process or results.
 - `reason`: one sentence a manager can read, under 30 words, no names.
 - `improve`: addressed to the person ("Add how you check…"), with one example sentence in quotes that would pass.
