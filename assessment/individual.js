@@ -9,6 +9,18 @@ const { rules, CRITERIA_LABELS } = require("./lib.js");
 // A score exactly as worked out (4.25, 4.33, 4.5), a whole number as 4.0.
 const scoreText = v => (v === "" || v == null || isNaN(Number(v))) ? String(v ?? "") : Number.isInteger(Number(v)) ? Number(v).toFixed(1) : String(Math.round(Number(v) * 100) / 100);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// The greeting name. The roster writes people surname-first ("Pardeshi, Ashutosh
+// P"), so splitting on whitespace alone took the surname WITH its comma and the
+// greeting read "Hello Pardeshi,," - for 126 of the 133 respondents in the
+// Baseline 2026 cycle. Same rule as firstName() in public/app.js, so the email
+// and the survey page greet a person the same way. A name ending in a digit is
+// a numbered test row and is greeted in full.
+const firstName = n => {
+  const s = String(n ?? "").trim();
+  if (!s || /\d$/.test(s)) return s;
+  const f = (s.includes(",") ? s.slice(s.indexOf(",") + 1) : s).trim();
+  return f.split(/[\s,]+/)[0] || s.replace(/,\s*$/, "");
+};
 const C = { ink: "#1b1f24", muted: "#5b6470", rule: "#d9dee5", brand: "#1f3864", ok: "#1a7f37", warn: "#9a6700", no: "#b42318", soft: "#f4f6f9", hi: "#e8eff9" };
 const LEVEL_LINE = {
   0: "You do not have access to the approved AI tools yet.",
@@ -194,7 +206,7 @@ ${top}${ladder}${next}${examples}${how}
 // example to strengthen, and a pointer to the attachment. Returns { subject, html, text }.
 function renderEmail(person, result, { cycle, trend, email }) {
   if (result.disqualified) {
-    const first = String(person.name).split(/\s+/)[0] || person.name;
+    const first = firstName(person.name);
     const sig = [email.closing || "Regards,", email.senderName, ...(email.signatureLines || [])].filter(Boolean);
     const lines = [`Hello ${first},`, "Thank you for completing the AI adoption check-in.",
       "Your check-in has been disqualified, so it has no level. Please take the check-in again:", ...result.disqualified.reasons.map(r => "- " + r),
@@ -209,7 +221,7 @@ function renderEmail(person, result, { cycle, trend, email }) {
   const P = s => `<p style="margin:0 0 12px">${s}</p>`;
   const html = [], text = [];
   const add = (h, t) => { html.push(h); text.push(t); };
-  const first = String(person.name).split(/\s+/)[0] && !/\d$/.test(person.name) ? String(person.name).split(/\s+/)[0] : person.name;
+  const first = firstName(person.name);
   const plainNames = (items, conj) => items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} ${conj} ${items[items.length - 1]}`;
 
   add(P(`Hello ${esc(first)},`), `Hello ${first},`);
