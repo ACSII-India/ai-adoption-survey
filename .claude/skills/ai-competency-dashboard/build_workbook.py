@@ -535,6 +535,11 @@ def resync_role_groups(wb, sheet_path: Path) -> list[tuple]:
     moved, held = [], []
     for x in range(2, ws.max_row + 1):
         e = str(ws.cell(x, C["Employee ID"]).value or "").strip()
+        # The copied roster text follows the roster: a correction on the master
+        # sheet (Suraj Khobragade, QA -> Developer, Dec 2026) must not keep
+        # showing the old role beside the corrected group.
+        if "Role on master sheet" in C and roster.get(e) and roster[e] != str(ws.cell(x, C["Role on master sheet"]).value or ""):
+            ws.cell(x, C["Role on master sheet"], roster[e])
         cur = str(ws.cell(x, C["Role group"]).value or "")
         want = trusted.get(roster.get(e, ""))
         if not want or want == cur:
